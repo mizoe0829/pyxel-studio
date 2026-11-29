@@ -6,6 +6,9 @@ services:
     container_name: pyxel-studio-backend
     ports:
       - "8000:8000"
+    volumes:
+      # 保管庫（Library）のデータをホスト側に永続化
+      - ./backend/data:/app/data
     environment:
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.8-flash}
