@@ -23,15 +23,38 @@ const THEMES: { id: SpriteTheme; label: string; color: string }[] = [
   { id: 'cyber', label: 'Neon Cyber', color: 'from-pink-500 to-cyan-400' },
 ];
 
-const SUGGESTIONS = [
-  'cyberpunk ninja',
-  'ice dragon boss',
-  'fire knight with sword',
-  'poison slime',
-  'golden treasure chest',
-  'ancient dungeon brick',
-  'healing elixir potion'
-];
+const ARCHETYPE_SUGGESTIONS: Record<SpriteArchetype, string[]> = {
+  character: [
+    'fire knight with sword',
+    'cyberpunk ninja',
+    'golden paladin',
+    'ice sorcerer',
+    'forest archer',
+  ],
+  monster: [
+    'poison slime',
+    'ice dragon boss',
+    'shadow ghost',
+    'flame bat',
+    'one-eyed cyclops',
+  ],
+  item: [
+    'red healing potion',
+    'legendary flame sword',
+    'golden dungeon key',
+    'royal treasure chest',
+    'shiny gold coin',
+    'ruby magic ring',
+    'ancient spell book',
+    'mithril shield',
+  ],
+  tile: [
+    'ancient dungeon brick',
+    'mossy castle stone',
+    'lava fissure wall',
+    'wooden treasure crate',
+  ],
+};
 
 export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
   onGenerate,
@@ -44,6 +67,17 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
   const [generationMode, setGenerationMode] = useState<'masterpiece' | 'fast' | 'offline'>('masterpiece');
   const [symmetry, setSymmetry] = useState<boolean>(true);
   const [density, setDensity] = useState<number>(0.65);
+
+  const handleArchetypeChange = (newArch: SpriteArchetype) => {
+    setArchetype(newArch);
+    if (newArch === 'item') {
+      setSymmetry(false); // Items look natural with diagonal / dynamic perspective
+    } else if (newArch === 'character' || newArch === 'monster') {
+      setSymmetry(true);
+    }
+  };
+
+  const currentSuggestions = ARCHETYPE_SUGGESTIONS[archetype] || ARCHETYPE_SUGGESTIONS.character;
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -162,13 +196,21 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
             type="text"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="e.g. cyber knight, ice bat, magma sword..."
+            placeholder={
+              archetype === 'item'
+                ? "e.g. red healing potion, golden key, treasure chest, gold coin..."
+                : archetype === 'monster'
+                ? "e.g. poison slime, ice dragon, shadow ghost..."
+                : "e.g. fire knight with sword, cyberpunk ninja, golden paladin..."
+            }
             className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-rose-500 transition-colors"
           />
           {/* Quick chips */}
           <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-            <span className="text-[10px] text-slate-500">Suggestions:</span>
-            {SUGGESTIONS.slice(0, 4).map((s) => (
+            <span className="text-[10px] text-slate-500">
+              {archetype === 'item' ? 'Icon Presets:' : 'Suggestions:'}
+            </span>
+            {currentSuggestions.slice(0, 6).map((s) => (
               <button
                 key={s}
                 type="button"
@@ -192,7 +234,7 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
               <button
                 key={arch.id}
                 type="button"
-                onClick={() => setArchetype(arch.id)}
+                onClick={() => handleArchetypeChange(arch.id)}
                 className={`flex items-center gap-2 p-2 rounded-lg text-xs font-medium border transition-all text-left ${
                   archetype === arch.id
                     ? 'border-rose-500 bg-rose-500/10 text-white shadow-sm shadow-rose-500/20'

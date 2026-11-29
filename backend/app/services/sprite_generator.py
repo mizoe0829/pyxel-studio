@@ -47,13 +47,23 @@ def detect_subtype(prompt: str, archetype: str, rng: random.Random) -> str:
             return "ghost"
         return rng.choice(["dragon", "slime", "ghost", "beast"])
     elif archetype == "item":
-        if any(w in p for w in ["sword", "剣", "blade", "刀"]):
+        if any(w in p for w in ["sword", "剣", "blade", "刀", "katana", "dagger"]):
             return "sword"
-        if any(w in p for w in ["potion", "ポーション", "薬", "flask"]):
+        if any(w in p for w in ["potion", "ポーション", "薬", "flask", "elixir", "ボトル"]):
             return "potion"
-        if any(w in p for w in ["shield", "盾"]):
+        if any(w in p for w in ["shield", "盾", "buckler"]):
             return "shield"
-        return rng.choice(["sword", "potion", "shield", "gem"])
+        if any(w in p for w in ["key", "鍵", "カギ"]):
+            return "key"
+        if any(w in p for w in ["chest", "宝箱", "box", "treasure", "木箱"]):
+            return "chest"
+        if any(w in p for w in ["coin", "コイン", "金貨", "gold", "money"]):
+            return "coin"
+        if any(w in p for w in ["ring", "指輪", "リング", "gem", "jewel", "ruby"]):
+            return "ring"
+        if any(w in p for w in ["book", "魔導書", "本", "scroll", "巻物", "grimoire"]):
+            return "book"
+        return rng.choice(["sword", "potion", "shield", "key", "chest", "coin", "ring", "book"])
     return "brick"
 
 def generate_base_grid(size: int, archetype: str, theme_colors: List[int], density: float, symmetry: float, rng: random.Random, prompt: str = "") -> List[List[int]]:
@@ -345,7 +355,7 @@ def generate_base_grid(size: int, archetype: str, theme_colors: List[int], densi
         elif archetype == "item":
             if subtype == "sword":
                 # Legendary Broadsword / Katana (Diagonal gleaming blade)
-                for i in range(2, 13):
+                for i in range(2, 14):
                     y = 15 - i
                     x = i
                     if 0 <= y < 16 and 0 <= x < 16:
@@ -362,6 +372,9 @@ def generate_base_grid(size: int, archetype: str, theme_colors: List[int], densi
 
             elif subtype == "potion":
                 # Rounded glass flask with bubbled elixir
+                potion_liquid = c_red if any(w in prompt.lower() for w in ["health", "red", "回復", "赤"]) else (
+                    c_cyan if any(w in prompt.lower() for w in ["mana", "blue", "魔力", "青"]) else accent_c
+                )
                 # Cork (y: 2..3)
                 grid[2][half_w - 1] = c_skin_shadow
                 grid[3][half_w - 1] = c_skin_shadow
@@ -372,13 +385,109 @@ def generate_base_grid(size: int, archetype: str, theme_colors: List[int], densi
                 for y in range(6, 14):
                     w = 1 + int(4.0 * (1.0 - ((y - 10) / 4.5) ** 2) ** 0.5)
                     for x in range(max(1, half_w - w), half_w):
-                        grid[y][x] = accent_c if y >= 8 else c_light_gray
+                        grid[y][x] = potion_liquid if y >= 8 else c_light_gray
                 # Liquid surface highlight & bubble
                 grid[8][half_w - 2] = c_white
                 grid[10][half_w - 3] = c_white # Glass reflection curve
                 grid[11][half_w - 3] = c_white
                 grid[12][half_w - 2] = c_white # Rising bubble
-            else: # Shield / Gem
+
+            elif subtype == "key":
+                # Ancient Golden Dungeon Key (Non-symmetric ornate key)
+                # Key Ring Loop (y: 1..6, x: 2..8)
+                for y in range(1, 6):
+                    for x in range(3, 8):
+                        grid[y][x] = c_gold
+                # Hollow center
+                grid[2][4] = 0; grid[2][5] = 0; grid[2][6] = 0
+                grid[3][4] = 0; grid[3][5] = 0; grid[3][6] = 0
+                grid[4][4] = 0; grid[4][5] = 0; grid[4][6] = 0
+                # Ring gleam
+                grid[1][4] = c_white; grid[1][5] = c_white
+                grid[2][3] = c_white; grid[5][4] = c_orange
+                # Shaft (y: 5..14, x: 5..6)
+                for y in range(5, 14):
+                    grid[y][5] = c_gold
+                    grid[y][6] = c_orange
+                grid[6][5] = c_white; grid[9][5] = c_white
+                # Key Teeth (y: 11..13, x: 7..10)
+                grid[11][7] = c_gold; grid[11][8] = c_gold; grid[11][9] = c_gold
+                grid[13][7] = c_gold; grid[13][8] = c_gold
+                grid[14][5] = c_gold; grid[14][6] = c_gold
+                return grid
+
+            elif subtype == "chest":
+                # Royal Treasure Chest (Symmetric ornate wooden box with gold trim)
+                # Dome lid (y: 4..7)
+                for y in range(4, 8):
+                    for x in range(2, half_w):
+                        grid[y][x] = c_skin_shadow if (x != 2 and y != 4) else c_gold
+                # Box base (y: 8..13)
+                for y in range(8, 14):
+                    for x in range(2, half_w):
+                        grid[y][x] = c_skin_shadow if x > 3 else c_dark_gray
+                # Gold rim & latch
+                for x in range(2, half_w):
+                    grid[7][x] = c_gold
+                    grid[13][x] = c_dark_outline
+                grid[8][half_w - 1] = c_gold # Lock plate
+                grid[9][half_w - 1] = 0 # Keyhole
+                grid[5][half_w - 1] = c_white # Lid gleam
+                grid[4][4] = c_white
+
+            elif subtype == "coin":
+                # Shiny Golden Coin (Engraved medallion)
+                for y in range(3, 13):
+                    w = int(5.0 * (1.0 - ((y - 7.5) / 5.0) ** 2) ** 0.5)
+                    for x in range(max(2, half_w - w), half_w):
+                        grid[y][x] = c_gold
+                # Specular edge on top-left
+                grid[3][half_w - 2] = c_white; grid[4][3] = c_white; grid[5][3] = c_white
+                # Dark rim on bottom
+                grid[12][half_w - 1] = c_orange; grid[12][half_w - 2] = c_orange
+                # Inset star engraving
+                grid[6][half_w - 1] = c_white
+                grid[7][half_w - 2] = c_orange; grid[7][half_w - 1] = c_white
+                grid[8][half_w - 1] = c_orange
+
+            elif subtype == "ring":
+                # Arcane Ruby/Sapphire Ring
+                gem_c = c_red if "ruby" in prompt.lower() or "red" in prompt.lower() else c_cyan
+                # Sparkling Gem (y: 2..6, x: 5..10)
+                grid[2][7] = c_white; grid[2][8] = c_white
+                grid[3][6] = c_white; grid[3][7] = gem_c; grid[3][8] = gem_c; grid[3][9] = c_white
+                grid[4][6] = gem_c; grid[4][7] = c_white; grid[4][8] = gem_c; grid[4][9] = gem_c
+                grid[5][7] = gem_c; grid[5][8] = gem_c
+                # Golden band setting (y: 5..13)
+                grid[6][6] = c_gold; grid[6][9] = c_gold
+                for y in range(7, 13):
+                    grid[y][5] = c_gold; grid[y][10] = c_orange
+                # Band bottom curve (y: 13..14)
+                for x in range(6, 10):
+                    grid[13][x] = c_gold; grid[14][x] = c_orange
+                grid[7][5] = c_white; grid[8][5] = c_white
+                return grid
+
+            elif subtype == "book":
+                # Ancient Spell Grimoire
+                cover_c = c_dark_purple if "purple" in prompt.lower() else c_skin_shadow
+                # Cover back & page edges (y: 3..13, x: 3..13)
+                for y in range(4, 13):
+                    for x in range(4, 13):
+                        grid[y][x] = cover_c
+                # Parchment pages (y: 5..11, x: 12)
+                for y in range(5, 12):
+                    grid[y][12] = c_peach
+                    grid[y][11] = c_white
+                # Gold corner trims & center rune
+                grid[4][4] = c_gold; grid[4][5] = c_gold; grid[5][4] = c_gold
+                grid[12][4] = c_gold; grid[12][5] = c_gold; grid[11][4] = c_gold
+                # Glowing center mystic gem
+                grid[8][7] = c_cyan; grid[8][8] = c_white
+                grid[7][8] = c_cyan; grid[9][8] = c_cyan
+                return grid
+
+            else: # Shield (Kite Shield with Heraldry)
                 for y in range(3, 14):
                     w = int(5.0 * (1.0 - ((y - 6) / 8.0) ** 2) ** 0.5) if y < 8 else max(1, 5 - (y - 7))
                     for x in range(max(1, half_w - w), half_w):
@@ -428,12 +537,50 @@ def generate_base_grid(size: int, archetype: str, theme_colors: List[int], densi
             grid[3][2] = c_white # Gleam
             grid[4][half_w - 2] = c_white # Eye
             grid[5][half_w - 2] = c_red
+        elif archetype == "item":
+            if subtype == "potion":
+                # 8x8 potion flask
+                grid[1][half_w - 1] = c_skin_shadow # Cork
+                grid[2][half_w - 1] = c_white # Neck
+                grid[3][half_w - 2] = c_white; grid[3][half_w - 1] = c_red
+                grid[4][half_w - 3] = c_white; grid[4][half_w - 2] = c_red; grid[4][half_w - 1] = c_red
+                grid[5][half_w - 3] = c_red; grid[5][half_w - 2] = c_white; grid[5][half_w - 1] = c_red
+                grid[6][half_w - 2] = c_dark_purple; grid[6][half_w - 1] = c_dark_purple
+            elif subtype == "key":
+                # 8x8 golden key
+                grid[1][2] = c_gold; grid[1][3] = c_gold
+                grid[2][1] = c_white; grid[2][3] = c_gold
+                grid[3][2] = c_gold; grid[3][3] = c_gold
+                grid[4][3] = c_gold; grid[5][3] = c_gold; grid[6][3] = c_gold
+                grid[5][4] = c_gold; grid[6][4] = c_gold
+                return grid
+            elif subtype == "coin":
+                # 8x8 shiny coin
+                grid[1][2] = c_white; grid[1][3] = c_gold
+                grid[2][1] = c_white; grid[2][2] = c_white; grid[2][3] = c_gold
+                grid[3][1] = c_gold; grid[3][2] = c_orange; grid[3][3] = c_orange
+                grid[4][1] = c_gold; grid[4][2] = c_orange; grid[4][3] = c_orange
+                grid[5][2] = c_orange; grid[5][3] = c_orange
+            elif subtype == "sword":
+                # 8x8 sword
+                grid[1][6] = c_white
+                grid[2][5] = c_white; grid[2][6] = c_light_gray
+                grid[3][4] = c_white; grid[3][5] = c_light_gray
+                grid[4][3] = c_white; grid[4][4] = c_light_gray
+                grid[5][2] = c_gold; grid[5][4] = c_gold
+                grid[6][2] = c_skin_shadow
+                grid[7][1] = c_gold
+                return grid
+            else:
+                for y in range(1, 7):
+                    w = min(y, 7 - y)
+                    for x in range(half_w - w, half_w):
+                        grid[y][x] = main_c if (x + y) % 2 == 0 else accent_c
         else:
-            # 8x8 Gem / Item
-            for y in range(1, 7):
-                w = min(y, 7 - y)
-                for x in range(half_w - w, half_w):
-                    grid[y][x] = main_c if (x + y) % 2 == 0 else accent_c
+            # 8x8 Tile
+            for y in range(8):
+                for x in range(half_w):
+                    grid[y][x] = main_c if (x + y) % 2 == 0 else sub_c
 
     # Apply horizontal symmetry
     for y in range(size):

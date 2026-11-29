@@ -172,6 +172,11 @@ PRO PIXEL ART DESIGN PRINCIPLES:
    - Faces: Give separated eyes with 'f' skin bridge, not fused together unless cyclops is requested.
 4. GROUNDED STANCE:
    - Legs spread naturally with grounded shadow ('1') at bottom row.
+5. VERSATILE RPG ICONS & ITEMS (SWORDS, KEYS, POTIONS, CHESTS, RINGS):
+   - For weapons (swords, daggers, staves), pose diagonally for dynamic silhouette with crisp specular edge shine ('7').
+   - For potions/elixirs, render rounded glass flask highlights ('7', '6') with vibrant liquid and rising bubbles.
+   - For gold artifacts (keys, chests, coins, crowns, rings), use rich golden luster ('a' Yellow, '9' Orange, '7' White shine).
+   - Keep background fully clean and transparent ('0').
 
 EXEMPLARY MASTERPIECE 16x16 EXAMPLE:
 Input: 'flame sword knight with silver armor and glowing visor'
