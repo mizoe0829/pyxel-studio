@@ -1,0 +1,312 @@
+import {
+  PaletteColor,
+  SpriteData,
+  SpriteGenerateRequest,
+  SoundData,
+  SoundGenerateRequest
+} from '../types/pyxel';
+
+const API_BASE = '/api';
+
+export async function fetchPalette(): Promise<PaletteColor[]> {
+  const res = await fetch(`${API_BASE}/palette`);
+  if (!res.ok) throw new Error('Failed to load palette');
+  return res.json();
+}
+
+export async function generateSprite(req: SpriteGenerateRequest): Promise<SpriteData> {
+  const payload = {
+    prompt: req.prompt || null,
+    size: req.size || 16,
+    archetype: req.archetype || 'character',
+    theme: req.theme || 'default',
+    symmetry: typeof req.symmetry === 'boolean' ? (req.symmetry ? 0.9 : 0.0) : (req.symmetry ?? 0.9),
+    density: req.density ?? 0.5,
+    has_outline: true,
+    seed: req.seed ?? null,
+    generate_animation: req.generate_animation ?? true,
+  };
+
+  const res = await fetch(`${API_BASE}/sprite/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Failed to generate sprite');
+  const data = await res.json();
+  return {
+    id: data.name,
+    name: data.name,
+    width: data.width || 16,
+    height: data.height || 16,
+    size: data.width || 16,
+    frames: data.frames,
+    pyxel_image_code: data.pyxel_image_code,
+    code_snippet: data.pyxel_image_code,
+  };
+}
+
+export async function generateSound(req: SoundGenerateRequest): Promise<SoundData> {
+  const payload = {
+    preset: req.preset || 'coin',
+    prompt: req.prompt || null,
+    speed: req.speed || null,
+    seed: req.seed || null,
+  };
+
+  const res = await fetch(`${API_BASE}/sound/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Failed to generate sound');
+  const data = await res.json();
+  return {
+    id: data.name,
+    name: data.name,
+    preset: req.preset,
+    notes: data.notes,
+    tones: data.tones,
+    volumes: data.volumes,
+    effects: data.effects,
+    speed: data.speed,
+    pyxel_code: data.pyxel_code,
+    code_snippet: data.pyxel_code,
+  };
+}
+
+// Download helper functions using Blob and automatic <a> click trigger
+export async function downloadPng(sprite: SpriteData, scale: number = 4, transparent: boolean = true) {
+  const payload = {
+    sprite: {
+      name: sprite.name || 'sprite_0',
+      width: sprite.size || sprite.width || 16,
+      height: sprite.size || sprite.height || 16,
+      frames: sprite.frames,
+      pyxel_image_code: sprite.code_snippet || sprite.pyxel_image_code || ''
+    },
+    scale: scale,
+    transparent_bg: transparent,
+    frame_index: null
+  };
+
+  const res = await fetch(`${API_BASE}/export/png`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error('Failed to export PNG');
+  const blob = await res.blob();
+  triggerBlobDownload(blob, `${sprite.name || 'sprite'}_x${scale}.png`);
+}
+
+export async function downloadGif(sprite: SpriteData, scale: number = 4, fps: number = 8) {
+  const payload = {
+    sprite: {
+      name: sprite.name || 'sprite_0',
+      width: sprite.size || sprite.width || 16,
+      height: sprite.size || sprite.height || 16,
+      frames: sprite.frames,
+      pyxel_image_code: sprite.code_snippet || sprite.pyxel_image_code || ''
+    },
+    scale: scale,
+    transparent_bg: false,
+    frame_index: null
+  };
+
+  const res = await fetch(`${API_BASE}/export/gif`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error('Failed to export GIF');
+  const blob = await res.blob();
+  triggerBlobDownload(blob, `${sprite.name || 'sprite'}_anim.gif`);
+}
+
+export async function downloadWav(sound: SoundData) {
+  const payload = {
+    sound: {
+      name: sound.name || 'sound_0',
+      notes: sound.notes,
+      tones: sound.tones,
+      volumes: sound.volumes,
+      effects: sound.effects,
+      speed: sound.speed,
+      pyxel_code: sound.code_snippet || sound.pyxel_code || ''
+    },
+    sample_rate: 44100
+  };
+
+  const res = await fetch(`${API_BASE}/export/wav`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error('Failed to export WAV');
+  const blob = await res.blob();
+  triggerBlobDownload(blob, `${sound.name || 'sound'}.wav`);
+}
+
+export async function downloadPyxres(sprite?: SpriteData | null, sound?: SoundData | null) {
+  const payload = {
+    sprite: sprite ? {
+      name: sprite.name || 'sprite_0',
+      width: sprite.size || sprite.width || 16,
+      height: sprite.size || sprite.height || 16,
+      frames: sprite.frames,
+      pyxel_image_code: sprite.code_snippet || sprite.pyxel_image_code || ''
+    } : null,
+    sound: sound ? {
+      name: sound.name || 'sound_0',
+      notes: sound.notes,
+      tones: sound.tones,
+      volumes: sound.volumes,
+      effects: sound.effects,
+      speed: sound.speed,
+      pyxel_code: sound.code_snippet || sound.pyxel_code || ''
+    } : null,
+    project_name: 'assets'
+  };
+
+  const res = await fetch(`${API_BASE}/export/pyxres`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error('Failed to export .pyxres resource file');
+  const blob = await res.blob();
+  triggerBlobDownload(blob, 'assets.pyxres');
+}
+
+export async function downloadPythonRunner(sprite?: SpriteData | null, sound?: SoundData | null) {
+  const payload = {
+    sprite: sprite ? {
+      name: sprite.name || 'sprite_0',
+      width: sprite.size || sprite.width || 16,
+      height: sprite.size || sprite.height || 16,
+      frames: sprite.frames,
+      pyxel_image_code: sprite.code_snippet || sprite.pyxel_image_code || ''
+    } : null,
+    sound: sound ? {
+      name: sound.name || 'sound_0',
+      notes: sound.notes,
+      tones: sound.tones,
+      volumes: sound.volumes,
+      effects: sound.effects,
+      speed: sound.speed,
+      pyxel_code: sound.code_snippet || sound.pyxel_code || ''
+    } : null,
+    project_name: 'main'
+  };
+
+  const res = await fetch(`${API_BASE}/export/python`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error('Failed to export Python script');
+  const blob = await res.blob();
+  triggerBlobDownload(blob, 'main.py');
+}
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  window.URL.revokeObjectURL(url);
+  document.body.removeChild(a);
+}
+
+// --- Library Storage API ---
+export async function fetchSavedSprites(): Promise<SpriteData[]> {
+  const res = await fetch(`${API_BASE}/library/sprites`);
+  if (!res.ok) return [];
+  const list = await res.json();
+  return list.map((item: any) => ({
+    id: item.id,
+    name: item.name,
+    archetype: item.archetype,
+    theme: item.theme,
+    size: item.size || (item.frames?.[0]?.length || 16),
+    width: item.size || 16,
+    height: item.size || 16,
+    frames: item.frames,
+    pyxel_image_code: item.pyxel_image_code,
+    code_snippet: item.pyxel_image_code,
+    created_at: item.created_at,
+  }));
+}
+
+export async function saveSpriteToLibrary(sprite: SpriteData): Promise<SpriteData> {
+  const payload = {
+    id: sprite.id,
+    name: sprite.name || 'sprite',
+    archetype: sprite.archetype || 'character',
+    theme: sprite.theme || 'classic',
+    size: sprite.size || 16,
+    frames: sprite.frames,
+    pyxel_image_code: sprite.pyxel_image_code || sprite.code_snippet || '',
+  };
+  const res = await fetch(`${API_BASE}/library/sprites`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error('Failed to save sprite to library');
+  return res.json();
+}
+
+export async function deleteSpriteFromLibrary(itemId: string): Promise<boolean> {
+  const res = await fetch(`${API_BASE}/library/sprites/${itemId}`, { method: 'DELETE' });
+  return res.ok;
+}
+
+export async function fetchSavedSounds(): Promise<SoundData[]> {
+  const res = await fetch(`${API_BASE}/library/sounds`);
+  if (!res.ok) return [];
+  const list = await res.json();
+  return list.map((item: any) => ({
+    id: item.id,
+    name: item.name,
+    preset: item.preset,
+    notes: item.notes,
+    tones: item.tones,
+    volumes: item.volumes,
+    effects: item.effects,
+    speed: item.speed,
+    pyxel_code: item.pyxel_code,
+    code_snippet: item.pyxel_code,
+    created_at: item.created_at,
+  }));
+}
+
+export async function saveSoundToLibrary(sound: SoundData): Promise<SoundData> {
+  const payload = {
+    id: sound.id,
+    name: sound.name || 'sound',
+    preset: sound.preset || 'sfx',
+    notes: sound.notes,
+    tones: sound.tones,
+    volumes: sound.volumes,
+    effects: sound.effects,
+    speed: sound.speed,
+    pyxel_code: sound.code_snippet || sound.pyxel_code || '',
+  };
+  const res = await fetch(`${API_BASE}/library/sounds`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error('Failed to save sound to library');
+  return res.json();
+}
+
+export async function deleteSoundFromLibrary(itemId: string): Promise<boolean> {
+  const res = await fetch(`${API_BASE}/library/sounds/${itemId}`, { method: 'DELETE' });
+  return res.ok;
+}
+

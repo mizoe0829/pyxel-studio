@@ -1,0 +1,50 @@
+from typing import List, Optional, Dict, Any
+from pydantic import BaseModel, Field
+
+class SpriteGenerateRequest(BaseModel):
+    prompt: Optional[str] = Field(None, description="Natural language prompt steering (e.g. '炎のモンスター', '青いスライム')")
+    size: int = Field(16, ge=8, le=32, description="Sprite size (8 or 16)")
+    archetype: str = Field("character", description="Archetype: character, monster, item, tile")
+    theme: str = Field("default", description="Color theme: default, fire, water, forest, dark, gold, cyber")
+    symmetry: float = Field(0.9, ge=0.0, le=1.0, description="Symmetry ratio (1.0 = perfectly symmetric)")
+    density: float = Field(0.5, ge=0.1, le=0.9, description="Pixel fill density")
+    has_outline: bool = Field(True, description="Whether to generate dark outline")
+    seed: Optional[int] = Field(None, description="Random seed for deterministic generation")
+    generate_animation: bool = Field(True, description="Generate 4-frame walk/idle animation")
+
+class SpriteData(BaseModel):
+    name: str = "sprite_0"
+    width: int = 16
+    height: int = 16
+    frames: List[List[List[int]]] = Field(..., description="List of 2D grids (frame index -> row -> col color index 0-15)")
+    pyxel_image_code: str = Field("", description="pyxel.image(0).set(...) Python code snippet")
+
+class SoundGenerateRequest(BaseModel):
+    preset: str = Field("jump", description="Preset: jump, laser, explosion, coin, powerup, hit, blip, random")
+    prompt: Optional[str] = Field(None, description="Natural language prompt steering")
+    speed: Optional[int] = Field(None, ge=1, le=60, description="Playback speed")
+    seed: Optional[int] = Field(None, description="Random seed")
+
+class SoundData(BaseModel):
+    name: str = "sound_0"
+    notes: str = Field(..., description="MML notes, e.g., 'c2e2g2c3'")
+    tones: str = Field(..., description="Tones: s (square), t (triangle), n (noise)")
+    volumes: str = Field(..., description="Volume levels 0-7, e.g., '76543210'")
+    effects: str = Field(..., description="Effects: n (none), s (slide), v (vibrato), f (fade-out)")
+    speed: int = Field(5, description="Frame duration per note")
+    pyxel_code: str = Field("", description="Full Python pyxel sound code snippet")
+
+class PyxresExportRequest(BaseModel):
+    sprite: Optional[SpriteData] = None
+    sound: Optional[SoundData] = None
+    project_name: str = Field("pyxel_assets", description="Project filename without extension")
+
+class ExportPngRequest(BaseModel):
+    sprite: SpriteData
+    scale: int = Field(4, ge=1, le=16, description="Upscale multiplier")
+    transparent_bg: bool = Field(True, description="Whether color 0 is transparent")
+    frame_index: Optional[int] = Field(None, description="Specific frame or all in spritesheet")
+
+class ExportWavRequest(BaseModel):
+    sound: SoundData
+    sample_rate: int = Field(44100, description="Audio sample rate")

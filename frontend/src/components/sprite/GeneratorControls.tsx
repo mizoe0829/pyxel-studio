@@ -1,0 +1,273 @@
+import React, { useState } from 'react';
+import { Sparkles, Dices, Layers, Palette, Wand2 } from 'lucide-react';
+import { SpriteArchetype, SpriteTheme, SpriteGenerateRequest } from '../../types/pyxel';
+
+interface GeneratorControlsProps {
+  onGenerate: (req: SpriteGenerateRequest) => void;
+  isLoading: boolean;
+}
+
+const ARCHETYPES: { id: SpriteArchetype; label: string; icon: string }[] = [
+  { id: 'character', label: 'Character', icon: '🧙‍♂️' },
+  { id: 'monster', label: 'Monster', icon: '👾' },
+  { id: 'item', label: 'Item / Gear', icon: '🗡️' },
+  { id: 'tile', label: 'Tile / Prop', icon: '🧱' },
+];
+
+const THEMES: { id: SpriteTheme; label: string; color: string }[] = [
+  { id: 'classic', label: 'Classic', color: 'from-amber-400 to-rose-400' },
+  { id: 'fire', label: 'Fire & Magma', color: 'from-red-500 to-orange-400' },
+  { id: 'ice', label: 'Ice & Crystal', color: 'from-cyan-400 to-blue-500' },
+  { id: 'dungeon', label: 'Dark Dungeon', color: 'from-purple-500 to-slate-700' },
+  { id: 'forest', label: 'Ancient Forest', color: 'from-emerald-400 to-lime-500' },
+  { id: 'cyber', label: 'Neon Cyber', color: 'from-pink-500 to-cyan-400' },
+];
+
+const SUGGESTIONS = [
+  'cyberpunk ninja',
+  'ice dragon boss',
+  'fire knight with sword',
+  'poison slime',
+  'golden treasure chest',
+  'ancient dungeon brick',
+  'healing elixir potion'
+];
+
+export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
+  onGenerate,
+  isLoading,
+}) => {
+  const [archetype, setArchetype] = useState<SpriteArchetype>('character');
+  const [theme, setTheme] = useState<SpriteTheme>('classic');
+  const [size, setSize] = useState<8 | 16>(16);
+  const [prompt, setPrompt] = useState<string>('');
+  const [generationMode, setGenerationMode] = useState<'ai' | 'fast'>('ai');
+  const [symmetry, setSymmetry] = useState<boolean>(true);
+  const [density, setDensity] = useState<number>(0.65);
+
+  const handleSubmit = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    onGenerate({
+      archetype,
+      theme,
+      size,
+      seed: Math.floor(Math.random() * 1000000),
+      prompt: generationMode === 'ai' && prompt.trim() ? prompt.trim() : undefined,
+      symmetry,
+      density,
+      generate_animation: true,
+    });
+  };
+
+  const handleRandomize = () => {
+    const randomArchetype = ARCHETYPES[Math.floor(Math.random() * ARCHETYPES.length)].id;
+    const randomTheme = THEMES[Math.floor(Math.random() * THEMES.length)].id;
+    setArchetype(randomArchetype);
+    setTheme(randomTheme);
+    // Fast instant procedural generation for quick clicking
+    onGenerate({
+      archetype: randomArchetype,
+      theme: randomTheme,
+      size,
+      seed: Math.floor(Math.random() * 1000000),
+      prompt: undefined, // instant fast generation!
+      symmetry: randomArchetype !== 'item' ? true : Math.random() > 0.4,
+      density: 0.55 + Math.random() * 0.25,
+      generate_animation: true,
+    });
+  };
+
+  return (
+    <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-xl">
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="font-pixel text-xs text-rose-400 flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-amber-400" />
+          PROCEDURAL GENERATOR
+        </h3>
+        <button
+          onClick={handleRandomize}
+          disabled={isLoading}
+          className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-950 hover:bg-slate-800 text-slate-300 rounded-lg text-xs border border-slate-800 transition-all"
+          title="Randomize Parameters & Generate"
+        >
+          <Dices className="w-3.5 h-3.5 text-rose-400" />
+          <span>Surprise Me</span>
+        </button>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Engine Mode Toggle */}
+        <div className="flex items-center justify-between bg-slate-950 p-1 rounded-lg border border-slate-800 gap-1">
+          <button
+            type="button"
+            onClick={() => setGenerationMode('ai')}
+            className={`flex-1 py-1.5 px-2 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-all ${
+              generationMode === 'ai'
+                ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-md'
+                : 'text-slate-400 hover:text-white hover:bg-slate-900'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            <span>✨ Gemini AI</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setGenerationMode('fast')}
+            className={`flex-1 py-1.5 px-2 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-all ${
+              generationMode === 'fast'
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                : 'text-slate-400 hover:text-white hover:bg-slate-900'
+            }`}
+          >
+            <span>⚡ Instant (0.01s)</span>
+          </button>
+        </div>
+
+        {/* Natural Language Prompt Steering */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+            <Wand2 className="w-3.5 h-3.5 text-rose-400" />
+            Prompt Steering (Optional)
+          </label>
+          <input
+            type="text"
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            placeholder="e.g. cyber knight, ice bat, magma sword..."
+            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-rose-500 transition-colors"
+          />
+          {/* Quick chips */}
+          <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+            <span className="text-[10px] text-slate-500">Suggestions:</span>
+            {SUGGESTIONS.slice(0, 4).map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setPrompt(s)}
+                className="text-[10px] bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-slate-200 px-2 py-0.5 rounded border border-slate-800 transition-colors"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Archetype Selector */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+            <Layers className="w-3.5 h-3.5 text-amber-400" />
+            Archetype
+          </label>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {ARCHETYPES.map((arch) => (
+              <button
+                key={arch.id}
+                type="button"
+                onClick={() => setArchetype(arch.id)}
+                className={`flex items-center gap-2 p-2 rounded-lg text-xs font-medium border transition-all text-left ${
+                  archetype === arch.id
+                    ? 'border-rose-500 bg-rose-500/10 text-white shadow-sm shadow-rose-500/20'
+                    : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                }`}
+              >
+                <span className="text-sm">{arch.icon}</span>
+                <span>{arch.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Theme Selector */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
+            <Palette className="w-3.5 h-3.5 text-emerald-400" />
+            Color Theme (Pyxel 16 Subsets)
+          </label>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {THEMES.map((th) => (
+              <button
+                key={th.id}
+                type="button"
+                onClick={() => setTheme(th.id)}
+                className={`relative flex items-center gap-2 p-2 rounded-lg text-xs font-medium border transition-all text-left overflow-hidden ${
+                  theme === th.id
+                    ? 'border-amber-400 bg-amber-400/10 text-white shadow-sm shadow-amber-400/20'
+                    : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                }`}
+              >
+                <div className={`w-2.5 h-2.5 rounded-full bg-gradient-to-r ${th.color}`} />
+                <span>{th.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Size & Generation Settings */}
+        <div className="grid grid-cols-2 gap-3 pt-1">
+          <div>
+            <label className="block text-xs font-semibold text-slate-400 mb-1">Canvas Size</label>
+            <div className="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-lg border border-slate-800">
+              <button
+                type="button"
+                onClick={() => setSize(8)}
+                className={`py-1 text-xs font-mono font-medium rounded ${
+                  size === 8 ? 'bg-rose-500 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                8x8 px
+              </button>
+              <button
+                type="button"
+                onClick={() => setSize(16)}
+                className={`py-1 text-xs font-mono font-medium rounded ${
+                  size === 16 ? 'bg-rose-500 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                16x16 px
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <div className="flex justify-between items-center mb-1">
+              <label className="text-xs font-semibold text-slate-400">Pixel Density</label>
+              <span className="text-[11px] font-mono text-slate-500">{Math.round(density * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min={0.3}
+              max={0.9}
+              step={0.05}
+              value={density}
+              onChange={(e) => setDensity(Number(e.target.value))}
+              className="w-full accent-rose-500 bg-slate-800 h-2 rounded cursor-pointer mt-1.5"
+            />
+          </div>
+        </div>
+
+        {/* Generate Button */}
+        <button
+          type="submit"
+          disabled={isLoading}
+          className="w-full mt-2 py-3 px-4 bg-gradient-to-r from-rose-500 via-rose-600 to-amber-500 hover:from-rose-600 hover:to-amber-600 text-white font-pixel text-xs tracking-wider rounded-xl shadow-lg shadow-rose-500/25 transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50 flex items-center justify-center gap-2"
+        >
+          {isLoading ? (
+            <span className="flex items-center gap-2">
+              <span className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white border-t-transparent" />
+              {generationMode === 'ai' ? 'GEMINI 3.8 FLASH CRAFTING...' : 'SYNTHESIZING...'}
+            </span>
+          ) : (
+            <>
+              <Sparkles className="w-4 h-4 text-amber-300" />
+              <span>
+                {generationMode === 'ai' && prompt.trim()
+                  ? 'GENERATE WITH GEMINI AI'
+                  : 'INSTANT GENERATE (0.01s)'}
+              </span>
+            </>
+          )}
+        </button>
+      </form>
+    </div>
+  );
+};

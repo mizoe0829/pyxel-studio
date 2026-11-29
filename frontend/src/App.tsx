@@ -1,0 +1,207 @@
+import React, { useState, useEffect } from 'react';
+import { Navbar } from './components/Navbar';
+import { PaletteBar } from './components/sprite/PaletteBar';
+import { PixelCanvas } from './components/sprite/PixelCanvas';
+import { AnimationPreview } from './components/sprite/AnimationPreview';
+import { GeneratorControls } from './components/sprite/GeneratorControls';
+import { SoundStudio } from './components/sound/SoundStudio';
+import { CodeSnippetsView } from './components/export/CodeSnippetsView';
+import { ExportModal } from './components/export/ExportModal';
+import { LibraryView } from './components/library/LibraryView';
+import { SpriteData, SoundData, SpriteGenerateRequest } from './types/pyxel';
+import { generateSprite, generateSound, saveSpriteToLibrary, saveSoundToLibrary } from './services/api';
+import { createInitialFrames } from './utils/pyxelConstants';
+
+export const App: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<'sprite' | 'sound' | 'library' | 'export'>('sprite');
+  const [isExportModalOpen, setIsExportModalOpen] = useState<boolean>(false);
+
+  // Sprite State
+  const [sprite, setSprite] = useState<SpriteData | null>(null);
+  const [currentFrameIdx, setCurrentFrameIdx] = useState<number>(0);
+  const [selectedColorIndex, setSelectedColorIndex] = useState<number>(8); // Default Red
+  const [isGeneratingSprite, setIsGeneratingSprite] = useState<boolean>(false);
+
+  // Sound State
+  const [sound, setSound] = useState<SoundData | null>(null);
+
+  // Initial generation on first load
+  useEffect(() => {
+    const initDefaults = async () => {
+      try {
+        setIsGeneratingSprite(true);
+        const [initialSprite, initialSound] = await Promise.all([
+          generateSprite({
+            archetype: 'character',
+            theme: 'classic',
+            size: 16,
+            symmetry: true,
+            density: 0.65,
+            generate_animation: true,
+          }),
+          generateSound({
+            preset: 'coin',
+          })
+        ]);
+        setSprite(initialSprite);
+        setSound(initialSound);
+      } catch (err) {
+        console.warn('Initial generation fallback:', err);
+        // Fallback placeholder frames if backend starting up
+        setSprite({
+          id: 'default',
+          name: 'hero_sprite',
+          archetype: 'character',
+          theme: 'classic',
+          width: 16,
+          height: 16,
+          size: 16,
+          frames: createInitialFrames(16),
+          palette: [],
+          code_snippet: 'pyxel.blt(0, 0, 0, 0, 0, 16, 16, 0)'
+        });
+      } finally {
+        setIsGeneratingSprite(false);
+      }
+    };
+
+    initDefaults();
+  }, []);
+
+  // Sprite Generation Handler
+  const handleGenerateSprite = async (req: SpriteGenerateRequest) => {
+    setIsGeneratingSprite(true);
+    try {
+      const result = await generateSprite(req);
+      setSprite(result);
+      setCurrentFrameIdx(0);
+    } catch (err) {
+      console.error('Sprite generation error:', err);
+      alert('Failed to generate sprite. Please ensure backend is running.');
+    } finally {
+      setIsGeneratingSprite(false);
+    }
+  };
+
+  // Canvas Frame Manipulation Handlers
+  const handleUpdateFrame = (frameIdx: number, newGrid: number[][]) => {
+    if (!sprite) return;
+    const newFrames = [...sprite.frames];
+    newFrames[frameIdx] = newGrid;
+    setSprite({
+      ...sprite,
+      frames: newFrames,
+    });
+  };
+
+  const handleClearFrame = (frameIdx: number) => {
+    if (!sprite) return;
+    const blank = Array(sprite.size).fill(0).map(() => Array(sprite.size).fill(0));
+    handleUpdateFrame(frameIdx, blank);
+  };
+
+  const handleDuplicateFrame = (fromIdx: number, toIdx: number) => {
+    if (!sprite) return;
+    const copied = JSON.parse(JSON.stringify(sprite.frames[fromIdx]));
+    handleUpdateFrame(toIdx, copied);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 flex flex-col font-sans">
+      {/* Top Navbar */}
+      <Navbar
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        onOpenExportModal={() => setIsExportModalOpen(true)}
+      />
+
+      {/* Main Content Area */}
+      <main className="flex-1 p-4 md:p-6 max-w-7xl mx-auto w-full">
+        {activeTab === 'sprite' && sprite && (
+          <div className="space-y-6">
+            {/* Palette Bar */}
+            <PaletteBar
+              selectedColorIndex={selectedColorIndex}
+              onSelectColor={setSelectedColorIndex}
+            />
+
+            {/* Studio Workspace: Left (Generator) / Center (Editor) / Right (Preview) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left Column: Procedural Generator Controls */}
+              <div className="lg:col-span-4 space-y-4">
+                <GeneratorControls
+                  onGenerate={handleGenerateSprite}
+                  isLoading={isGeneratingSprite}
+                />
+              </div>
+
+              {/* Center Column: Interactive Pixel Canvas */}
+              <div className="lg:col-span-5 flex justify-center">
+                <PixelCanvas
+                  size={sprite.size}
+                  frames={sprite.frames}
+                  currentFrameIdx={currentFrameIdx}
+                  selectedColorIndex={selectedColorIndex}
+                  onUpdateFrame={handleUpdateFrame}
+                  onSelectColor={setSelectedColorIndex}
+                  onChangeFrameIdx={setCurrentFrameIdx}
+                  onClearFrame={handleClearFrame}
+                  onDuplicateFrame={handleDuplicateFrame}
+                  onSaveToLibrary={() => {
+                    if (sprite) saveSpriteToLibrary(sprite);
+                  }}
+                />
+              </div>
+
+              {/* Right Column: 60FPS / 8FPS Animation Preview */}
+              <div className="lg:col-span-3 space-y-4">
+                <AnimationPreview
+                  frames={sprite.frames}
+                  size={sprite.size}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'sound' && (
+          <SoundStudio
+            currentSound={sound}
+            onUpdateSound={setSound}
+            onSaveToLibrary={(snd) => {
+              saveSoundToLibrary(snd);
+            }}
+          />
+        )}
+
+        {activeTab === 'library' && (
+          <LibraryView
+            onLoadSprite={(savedSp) => {
+              setSprite(savedSp);
+              setActiveTab('sprite');
+            }}
+            onLoadSound={(savedSnd) => {
+              setSound(savedSnd);
+              setActiveTab('sound');
+            }}
+          />
+        )}
+
+        {activeTab === 'export' && (
+          <CodeSnippetsView
+            sprite={sprite}
+            sound={sound}
+          />
+        )}
+      </main>
+
+      {/* Export Asset Modal */}
+      <ExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        sprite={sprite}
+        sound={sound}
+      />
+    </div>
+  );
+};
