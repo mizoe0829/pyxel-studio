@@ -25,6 +25,7 @@ export async function generateSprite(req: SpriteGenerateRequest): Promise<Sprite
     has_outline: true,
     seed: req.seed ?? null,
     generate_animation: req.generate_animation ?? true,
+    model_mode: req.model_mode || 'fast',
   };
 
   const res = await fetch(`${API_BASE}/sprite/generate`, {

@@ -30,17 +30,34 @@ KEYWORD_MAP = {
 }
 
 def steer_sprite_request(req: SpriteGenerateRequest) -> SpriteGenerateRequest:
-    """Instant local heuristic mapping (0ms) - direct pixel generation handles deep AI parsing"""
+    """Instant local heuristic mapping (0ms) - preserves character priority over held items"""
     if not req.prompt:
         return req
 
     p_lower = req.prompt.lower()
+    
+    # 1. Detect theme
     for kw, val in KEYWORD_MAP.items():
-        if kw in p_lower:
-            if val in ["fire", "water", "forest", "dark", "gold", "cyber"]:
-                req.theme = val
-            elif val in ["character", "monster", "item", "tile"]:
-                req.archetype = val
+        if kw in p_lower and val in ["fire", "water", "forest", "dark", "gold", "cyber"]:
+            req.theme = val
+            break
+
+    # 2. Detect archetype with priority: Character > Monster > Item > Tile
+    # (e.g. "炎の剣を持つ騎士" is a Character wielding a sword, NOT an Item)
+    char_kws = ["勇者", "騎士", "人間", "hero", "warrior", "knight", "mage", "wizard", "ninja", "忍者"]
+    monster_kws = ["モンスター", "スライム", "ドラゴン", "怪獣", "boss", "slime", "dragon", "demon"]
+    item_kws = ["剣", "盾", "薬", "ポーション", "アイテム", "sword", "shield", "potion"]
+    tile_kws = ["ブロック", "床", "壁", "ダンジョン", "wall", "floor", "brick"]
+
+    if any(k in p_lower for k in char_kws):
+        req.archetype = "character"
+    elif any(k in p_lower for k in monster_kws):
+        req.archetype = "monster"
+    elif any(k in p_lower for k in item_kws):
+        req.archetype = "item"
+    elif any(k in p_lower for k in tile_kws):
+        req.archetype = "tile"
+
     return req
 
 def steer_sound_request(req: SoundGenerateRequest) -> SoundGenerateRequest:

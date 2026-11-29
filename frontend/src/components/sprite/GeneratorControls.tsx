@@ -41,7 +41,7 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
   const [theme, setTheme] = useState<SpriteTheme>('classic');
   const [size, setSize] = useState<8 | 16>(16);
   const [prompt, setPrompt] = useState<string>('');
-  const [generationMode, setGenerationMode] = useState<'ai' | 'fast'>('ai');
+  const [generationMode, setGenerationMode] = useState<'fast' | 'masterpiece' | 'offline'>('fast');
   const [symmetry, setSymmetry] = useState<boolean>(true);
   const [density, setDensity] = useState<number>(0.65);
 
@@ -52,7 +52,8 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
       theme,
       size,
       seed: Math.floor(Math.random() * 1000000),
-      prompt: generationMode === 'ai' && prompt.trim() ? prompt.trim() : undefined,
+      prompt: generationMode !== 'offline' && prompt.trim() ? prompt.trim() : undefined,
+      model_mode: generationMode,
       symmetry,
       density,
       generate_animation: true,
@@ -71,6 +72,7 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
       size,
       seed: Math.floor(Math.random() * 1000000),
       prompt: undefined, // instant fast generation!
+      model_mode: 'offline',
       symmetry: randomArchetype !== 'item' ? true : Math.random() > 0.4,
       density: 0.55 + Math.random() * 0.25,
       generate_animation: true,
@@ -96,31 +98,58 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        {/* Engine Mode Toggle */}
-        <div className="flex items-center justify-between bg-slate-950 p-1 rounded-lg border border-slate-800 gap-1">
-          <button
-            type="button"
-            onClick={() => setGenerationMode('ai')}
-            className={`flex-1 py-1.5 px-2 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-all ${
-              generationMode === 'ai'
-                ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-md'
-                : 'text-slate-400 hover:text-white hover:bg-slate-900'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-            <span>✨ Gemini AI</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setGenerationMode('fast')}
-            className={`flex-1 py-1.5 px-2 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-all ${
-              generationMode === 'fast'
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
-                : 'text-slate-400 hover:text-white hover:bg-slate-900'
-            }`}
-          >
-            <span>⚡ Instant (0.01s)</span>
-          </button>
+        {/* Engine Mode Selector */}
+        <div>
+          <label className="block text-[11px] font-semibold text-slate-400 mb-1.5 flex items-center justify-between">
+            <span className="flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              AI Quality & Engine Mode
+            </span>
+            <span className="text-[10px] text-slate-500 font-normal">
+              {generationMode === 'fast' && '⚡ 1~2s response, unlimited'}
+              {generationMode === 'masterpiece' && '👑 Ultra detailed, daily limit'}
+              {generationMode === 'offline' && '🚀 Instant 0.01s, no API'}
+            </span>
+          </label>
+          <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-lg border border-slate-800">
+            <button
+              type="button"
+              onClick={() => setGenerationMode('fast')}
+              className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition-all ${
+                generationMode === 'fast'
+                  ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-md font-semibold'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-900'
+              }`}
+              title="Fast AI: Masterpiece few-shot guidance in ~1.5s with no daily quota limits"
+            >
+              <Sparkles className="w-3 h-3 text-amber-300" />
+              <span>✨ 高速AI</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setGenerationMode('masterpiece')}
+              className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition-all ${
+                generationMode === 'masterpiece'
+                  ? 'bg-purple-600 text-white shadow-md font-semibold border border-purple-400/50'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-900'
+              }`}
+              title="Gemini 3.8 Masterpiece: Peak artistic pixel shading (free tier limited to 20/day)"
+            >
+              <span>👑 神作画 (3.8)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setGenerationMode('offline')}
+              className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition-all ${
+                generationMode === 'offline'
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm font-semibold'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-900'
+              }`}
+              title="Instant Offline: Pure procedural engine with 0.01s latency"
+            >
+              <span>⚡ 即時 (0.01s)</span>
+            </button>
+          </div>
         </div>
 
         {/* Natural Language Prompt Steering */}
@@ -254,14 +283,20 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
           {isLoading ? (
             <span className="flex items-center gap-2">
               <span className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white border-t-transparent" />
-              {generationMode === 'ai' ? 'GEMINI 3.8 FLASH CRAFTING...' : 'SYNTHESIZING...'}
+              {generationMode === 'masterpiece'
+                ? 'GEMINI 3.8 MASTERPIECE CRAFTING...'
+                : generationMode === 'fast'
+                ? 'GEMINI FLASH CRAFTING (1~2s)...'
+                : 'SYNTHESIZING...'}
             </span>
           ) : (
             <>
               <Sparkles className="w-4 h-4 text-amber-300" />
               <span>
-                {generationMode === 'ai' && prompt.trim()
-                  ? 'GENERATE WITH GEMINI AI'
+                {generationMode === 'masterpiece'
+                  ? 'GENERATE MASTERPIECE (GEMINI 3.8)'
+                  : generationMode === 'fast'
+                  ? 'GENERATE WITH HIGH-ART FAST AI'
                   : 'INSTANT GENERATE (0.01s)'}
               </span>
             </>

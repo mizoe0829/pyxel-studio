@@ -11,6 +11,7 @@ class SpriteGenerateRequest(BaseModel):
     has_outline: bool = Field(True, description="Whether to generate dark outline")
     seed: Optional[int] = Field(None, description="Random seed for deterministic generation")
     generate_animation: bool = Field(True, description="Generate 4-frame walk/idle animation")
+    model_mode: Optional[str] = Field("fast", description="Generation mode: 'fast' (Gemini Flash-Lite), 'masterpiece' (Gemini 3.8), or 'offline'")
 
 class SpriteData(BaseModel):
     name: str = "sprite_0"

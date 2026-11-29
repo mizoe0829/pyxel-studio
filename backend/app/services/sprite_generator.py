@@ -460,13 +460,14 @@ def generate_sprite(req: SpriteGenerateRequest) -> SpriteData:
     base_grid: Optional[List[List[int]]] = None
 
     # 1. Try Gemini direct pixel art generator if prompt is provided
-    if req.prompt:
+    if req.prompt and getattr(req, "model_mode", "fast") != "offline":
         try:
             from app.services.gemini_service import generate_pixel_art_with_gemini
             gemini_grid = generate_pixel_art_with_gemini(
                 prompt=req.prompt,
                 size=req.size,
-                archetype=req.archetype.lower()
+                archetype=req.archetype.lower(),
+                model_mode=getattr(req, "model_mode", "fast")
             )
             if gemini_grid and len(gemini_grid) == req.size:
                 base_grid = gemini_grid

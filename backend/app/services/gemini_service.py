@@ -11,6 +11,100 @@ logger = logging.getLogger(__name__)
 _client = None
 _pixel_art_cache: Dict[str, List[List[int]]] = {}
 
+# Exemplary Masterpiece 16x16 Pixel Art (Flaming Sword Silver Knight)
+# Demonstrates top-tier Pyxel palette usage:
+# 1. Specular highlights ('7' White) & metal shadows ('6', '5', '1') on silver armor
+# 2. Glowing Cyan visor ('c') contrasting with dark helmet frame
+# 3. Glorious flame greatsword with color gradient ('8' Red, '9' Orange, 'a' Yellow, '7' White)
+# 4. Grounded stable pose with shadow at feet ('1' Dark Navy)
+FEW_SHOT_MASTERPIECE_EXAMPLE = {
+    "name": "flame_sword_knight",
+    "archetype": "character",
+    "grid": [
+        "000000000009a000",
+        "0000880000089aa0",
+        "00088775009aa900",
+        "00887775000897a0",
+        "00801cc50098a980",
+        "0a706665609a7a80",
+        "0a8876610098aa90",
+        "0a878661009a7a90",
+        "0a85066500aa7aa0",
+        "00a0066710aa6a90",
+        "00a006715006a800",
+        "0082066156000000",
+        "0082076565000000",
+        "0080666565000000",
+        "0005665565500000",
+        "0001110111000000"
+    ]
+}
+
+def parse_gemini_grid(data: Dict[str, Any], size: int = 16) -> Optional[List[List[int]]]:
+    """Robust parser for Gemini JSON output handling string rows, nested lists, and custom legends"""
+    grid_raw = data.get("grid", [])
+    if not isinstance(grid_raw, list) or len(grid_raw) < size:
+        return None
+
+    # Check for custom legend mapping if model used custom letter keys
+    legend = data.get("legend") or {}
+    legend_color_map: Dict[str, int] = {}
+    if isinstance(legend, dict):
+        for k, v in legend.items():
+            k_upper = str(k).strip().upper()
+            v_lower = str(v).strip().lower()
+            if any(w in v_lower for w in ["trans", "bg", "empty", "0"]):
+                legend_color_map[k_upper] = 0
+            elif any(w in v_lower for w in ["white", "gleam", "eye", "highlight", "7"]):
+                legend_color_map[k_upper] = 7
+            elif any(w in v_lower for w in ["yellow", "gold", "bright_yellow", "a"]):
+                legend_color_map[k_upper] = 10
+            elif any(w in v_lower for w in ["orange", "flame", "fire", "9"]):
+                legend_color_map[k_upper] = 9
+            elif any(w in v_lower for w in ["red", "crimson", "8"]):
+                legend_color_map[k_upper] = 8
+            elif any(w in v_lower for w in ["cyan", "blue", "visor", "c", "ice"]):
+                legend_color_map[k_upper] = 12
+            elif any(w in v_lower for w in ["silver", "steel", "light_gray", "6"]):
+                legend_color_map[k_upper] = 6
+            elif any(w in v_lower for w in ["dark_gray", "shadow", "5"]):
+                legend_color_map[k_upper] = 5
+            elif any(w in v_lower for w in ["navy", "dark_blue", "armor_blue", "1"]):
+                legend_color_map[k_upper] = 1
+
+    parsed_grid: List[List[int]] = []
+    for row in grid_raw[:size]:
+        row_ints: List[int] = []
+        if isinstance(row, str):
+            for ch in row[:size]:
+                ch_up = ch.upper()
+                if ch_up in legend_color_map:
+                    row_ints.append(legend_color_map[ch_up])
+                elif ch in "0123456789abcdefABCDEF":
+                    row_ints.append(int(ch, 16))
+                else:
+                    row_ints.append(0)
+        elif isinstance(row, list):
+            for val in row[:size]:
+                if isinstance(val, int) and 0 <= val <= 15:
+                    row_ints.append(val)
+                elif isinstance(val, str):
+                    val_up = val.strip().upper()
+                    if val_up in legend_color_map:
+                        row_ints.append(legend_color_map[val_up])
+                    elif len(val_up) == 1 and val_up in "0123456789ABCDEF":
+                        row_ints.append(int(val_up, 16))
+                    else:
+                        row_ints.append(0)
+                else:
+                    row_ints.append(0)
+
+        while len(row_ints) < size:
+            row_ints.append(0)
+        parsed_grid.append(row_ints[:size])
+
+    return parsed_grid if len(parsed_grid) == size else None
+
 def get_gemini_client():
     global _client
     if _client is None and settings.has_gemini_key:
@@ -22,12 +116,25 @@ def get_gemini_client():
             _client = False
     return _client if _client is not False else None
 
-def generate_pixel_art_with_gemini(prompt: str, size: int = 16, archetype: str = "character") -> Optional[List[List[int]]]:
+def generate_pixel_art_with_gemini(
+    prompt: str,
+    size: int = 16,
+    archetype: str = "character",
+    model_mode: str = "fast"
+) -> Optional[List[List[int]]]:
     """
-    Uses Gemini 3.8 Flash to generate an authentic 16-color retro pixel art grid (0-f hex characters)
+    Uses Gemini API to generate an authentic 16-color retro pixel art grid (0-f hex characters)
     with professional retro game shading, silhouettes, highlights, and outlines.
+    
+    model_mode:
+      - 'fast': Uses fast flash-lite models with few-shot guidance (~1-2s response, unlimited quota)
+      - 'masterpiece': Uses gemini-3.8-flash for maximum artistic nuance (falls back to fast on 429 quota limit)
+      - 'offline': Skips API entirely
     """
-    cache_key = f"{size}_{archetype}_{prompt.strip().lower()}"
+    if model_mode == "offline":
+        return None
+
+    cache_key = f"{size}_{archetype}_{model_mode}_{prompt.strip().lower()}"
     if cache_key in _pixel_art_cache:
         logger.info(f"Returning cached Gemini pixel art for: {prompt}")
         return copy.deepcopy(_pixel_art_cache[cache_key])
@@ -38,95 +145,102 @@ def generate_pixel_art_with_gemini(prompt: str, size: int = 16, archetype: str =
 
     system_instruction = f"""You are a legendary 16-color pixel artist who created graphics for classic 16-bit retro games (Chrono Trigger, Minish Cap, Celeste, Shovel Knight, Mother 3) and Kitao's Pyxel engine.
 
-You will produce an authentic, high-quality {size}x{size} pixel art sprite as a grid of 16-color indices in hexadecimal ('0' to 'f').
+You will produce an authentic, elite-quality {size}x{size} pixel art sprite as a grid of 16-color indices in hexadecimal ('0' to 'f').
 
 OFFICIAL PYXEL 16-COLOR PALETTE REFERENCE:
-- '0': #000000 Transparent / Deep Shadow / Dark Outline
-- '1': #1D2B53 Dark Blue (deep shadow, navy cloth, dungeon depth)
+- '0': #000000 Transparent background
+- '1': #1D2B53 Dark Navy (deep shadow, navy cloth, dungeon depth)
 - '2': #7E2553 Dark Purple (shadow tone for reds, arcane aura)
 - '3': #008751 Dark Green (foliage shadow, reptilian skin)
 - '4': #AB5236 Brown (leather, boots, wood, skin shadow)
 - '5': #5F574F Dark Gray (stone, chainmail, metal shadow)
 - '6': #C2C3C7 Light Gray (polished steel, silver, blade)
-- '7': #FFF1E8 White (specular gleam, eye sclera, shine)
+- '7': #FFF1E8 White (specular gleam, highlights, eye sclera)
 - '8': #FF004D Red (crimson cape, glowing eyes, health, potion)
-- '9': #FFA300 Orange (copper, fiery glow, leather midtone)
-- 'a': #FFEC27 Yellow (gold trim, holy magic, buckle, star)
+- '9': #FFA300 Orange (copper, fiery glow, flame gradient)
+- 'a': #FFEC27 Yellow (gold trim, holy magic, fire core, star)
 - 'b': #00E436 Green (slime, bright emerald, vines)
-- 'c': #29ADFF Cyan (magic crystal, visor glow, ice, water)
+- 'c': #29ADFF Cyan (magic crystal, visor glow, ice, energy blade)
 - 'd': #83769C Indigo / Slate Blue (armor reflection, robe shadow)
 - 'e': #FF77A8 Pink (cheek blush, magic spark, fairy wings)
 - 'f': #FFCCAA Peach (skin tone, warm highlight)
 
 PRO PIXEL ART DESIGN PRINCIPLES:
-1. READABLE SILHOUETTE: Distinct iconic shape. Do not fill a plain box! Use distinct curves for headgear, shoulders, cape, weapons, wings, or horns.
-2. LIGHT SOURCE & SHADING: Light comes from top-left.
-   - Highlights (white '7', yellow 'a', light gray '6', peach 'f') on top/left edges.
-   - Deep shadows ('1', '2', '4', '5') on bottom/right creases and under head/arms.
-3. CONTRAST & OUTLINE: Use dark colors ('0', '1', '5') for clear readable silhouette boundaries against the transparent '0' background.
-4. EYES: For human characters, use 2 distinct separated eyes (e.g. col 'f' skin bridge in between, '7' for white and '0' or '1' or 'c' for pupil), not fused together unless cyclops is explicitly requested.
-5. STANDING POSE: Stable feet stance (spaced apart at bottom), lively presence.
+1. DYNAMIC SILHOUETTE: Avoid plain rectangles or flat blocks! Add distinctive headgear, weapons, horns, wings, or capes.
+2. PROFESSIONAL SHADING & HIGHLIGHTS:
+   - Light source is top-left.
+   - Use '7' White for crisp specular highlights on metal edges and glowing eyes.
+   - Use '6'/'5'/'1' for 3-stage depth shading on metal, or 'a'/'9'/'8' for fire.
+   - For elemental weapons/effects (fire, ice, lightning), build vibrant multi-color gradients.
+3. CLEAR VISOR / EYES:
+   - Visors: Use glowing 'c' Cyan with dark '1'/'5' frame.
+   - Faces: Give separated eyes with 'f' skin bridge, not fused together unless cyclops is requested.
+4. GROUNDED STANCE:
+   - Legs spread naturally with grounded shadow ('1') at bottom row.
+
+EXEMPLARY MASTERPIECE 16x16 EXAMPLE:
+Input: 'flame sword knight with silver armor and glowing visor'
+Output:
+{json.dumps(FEW_SHOT_MASTERPIECE_EXAMPLE, indent=2)}
 
 OUTPUT FORMAT:
-Return a JSON object containing a "grid" key which is an array of exactly {size} strings, each string containing exactly {size} hex characters (0-f).
-Example for {size}x{size}:
-{{
-  "name": "short_snake_case_name",
-  "archetype": "{archetype}",
-  "grid": [
-    "0000000000000000",
-    "0000777777000000",
-    ...
-  ]
-}}
+Return a JSON object containing keys: 'name', 'archetype', and 'grid' (array of exactly {size} strings, each string containing exactly {size} hex characters '0'-'f').
 """
 
-    user_prompt = f"Create a masterpiece 16-color retro Pyxel pixel art sprite ({size}x{size}) for: '{prompt}' (Archetype: {archetype}). Focus on exquisite shading, clear silhouette, and personality."
+    user_prompt = f"Create a masterpiece 16-color retro Pyxel pixel art sprite ({size}x{size}) for: '{prompt}' (Archetype: {archetype}). Emulate the exemplary shading, glowing highlights, and dynamic silhouette demonstrated in the example."
+
+    # Determine model candidate priority based on user's mode
+    if model_mode == "masterpiece":
+        candidates = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+    else:
+        # Fast mode: gemini-3.5-flash-lite (0.5s ultra-fast) -> gemini-3.1-flash-lite (0.8s)
+        candidates = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
 
     def _call_gemini():
-        for target_model in [settings.GEMINI_MODEL, "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]:
+        for target_model in candidates:
             try:
+                gen_config: Dict[str, Any] = {
+                    "system_instruction": system_instruction,
+                    "response_mime_type": "application/json",
+                    "temperature": 0.35,
+                    "max_output_tokens": 600,
+                }
+                # Only 3.8 supports thinking_budget
+                if "3.8" in target_model:
+                    gen_config["thinking_config"] = {"thinking_budget": 0}
+
                 res = client.models.generate_content(
                     model=target_model,
                     contents=user_prompt,
-                    config={
-                        "system_instruction": system_instruction,
-                        "response_mime_type": "application/json",
-                        "temperature": 0.4,
-                        "max_output_tokens": 500,
-                    }
+                    config=gen_config
                 )
                 if res.text:
+                    logger.info(f"Generated pixel art successfully using model: {target_model}")
                     return res
             except Exception as ex:
-                logger.warning(f"Model {target_model} attempt failed: {ex}")
+                err_str = str(ex)
+                if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                    logger.warning(f"Model {target_model} quota exhausted (429), trying next lightweight model...")
+                else:
+                    logger.warning(f"Model {target_model} attempt failed: {ex}")
                 continue
         return None
 
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
             future = executor.submit(_call_gemini)
-            response = future.result(timeout=8.0) # Maximum 8 seconds timeout
+            response = future.result(timeout=15.0) # 15 seconds timeout
 
-        if not response.text:
+        if not response or not response.text:
             return None
 
         data = json.loads(response.text)
-        grid_strs = data.get("grid", [])
-        if len(grid_strs) != size:
+        grid = parse_gemini_grid(data, size)
+        if not grid:
             return None
-
-        grid: List[List[int]] = []
-        for row_str in grid_strs:
-            if len(row_str) != size:
-                # Pad or slice if slight mismatch
-                row_str = (row_str + "0" * size)[:size]
-            row_ints = [int(ch, 16) if ch in "0123456789abcdefABCDEF" else 0 for ch in row_str]
-            grid.append(row_ints)
 
         _pixel_art_cache[cache_key] = copy.deepcopy(grid)
         if len(_pixel_art_cache) > 100:
-            # Drop an older item
             _pixel_art_cache.pop(next(iter(_pixel_art_cache)))
 
         logger.info(f"Successfully generated Gemini pixel art for: {prompt}")
@@ -156,7 +270,7 @@ def analyze_sprite_prompt_with_gemini(prompt: str) -> Optional[Dict[str, Any]]:
 
     try:
         response = client.models.generate_content(
-            model=settings.GEMINI_MODEL,
+            model="gemini-3.1-flash-lite",
             contents=f"Analyze sprite request: {prompt}",
             config={
                 "system_instruction": system_instruction,
@@ -190,7 +304,7 @@ def analyze_sound_prompt_with_gemini(prompt: str) -> Optional[Dict[str, Any]]:
 
     try:
         response = client.models.generate_content(
-            model=settings.GEMINI_MODEL,
+            model="gemini-3.1-flash-lite",
             contents=f"Design retro PSG sound effect for: {prompt}",
             config={
                 "system_instruction": system_instruction,

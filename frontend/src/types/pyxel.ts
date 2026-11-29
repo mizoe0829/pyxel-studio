@@ -17,6 +17,7 @@ export interface SpriteGenerateRequest {
   symmetry?: number | boolean;
   density?: number;
   generate_animation?: boolean;
+  model_mode?: 'fast' | 'masterpiece' | 'offline';
 }
 
 export interface SpriteData {
