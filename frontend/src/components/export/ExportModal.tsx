@@ -9,7 +9,9 @@ import {
   FileCode2,
   Copy,
   Check,
-  ExternalLink
+  ExternalLink,
+  User,
+  Sparkles
 } from 'lucide-react';
 import { SpriteData, SoundData } from '../../types/pyxel';
 import {
@@ -17,8 +19,10 @@ import {
   downloadGif,
   downloadWav,
   downloadPyxres,
-  downloadPythonRunner
+  downloadPythonRunner,
+  downloadAvatarPng
 } from '../../services/api';
+import { PYXEL_PALETTE } from '../../utils/pyxelConstants';
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -37,10 +41,53 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [pngTransparent, setPngTransparent] = useState<boolean>(true);
   const [gifScale, setGifScale] = useState<number>(4);
   const [gifFps, setGifFps] = useState<number>(8);
+  const [avatarScale, setAvatarScale] = useState<number>(32); // 32x = 512x512
+  const [avatarBg, setAvatarBg] = useState<'transparent' | '#0f172a' | '#1d2b53' | '#7e2553'>('transparent');
+  const [avatarFrame, setAvatarFrame] = useState<number>(0);
   const [copiedPython, setCopiedPython] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const handleDownloadAvatar = async () => {
+    if (!sprite) return;
+    setIsExporting('avatar');
+    try {
+      await downloadAvatarPng(
+        sprite,
+        avatarScale,
+        avatarBg === 'transparent',
+        avatarFrame,
+        avatarBg === 'transparent' ? undefined : avatarBg
+      );
+    } catch (err) {
+      console.error(err);
+      alert('Failed to export Avatar PNG');
+    } finally {
+      setIsExporting(null);
+    }
+  };
+
+  const renderAvatarSvg = () => {
+    if (!sprite || !sprite.frames || !sprite.frames[avatarFrame]) return null;
+    const frame = sprite.frames[avatarFrame];
+    const size = sprite.size || sprite.width || 16;
+    return (
+      <svg
+        viewBox={`0 0 ${size} ${size}`}
+        className="w-full h-full"
+        style={{ imageRendering: 'pixelated' }}
+      >
+        {frame.map((row, y) =>
+          row.map((col, x) => {
+            if (col === 0 && avatarBg === 'transparent') return null;
+            const hex = col === 0 ? avatarBg : (PYXEL_PALETTE[col]?.hex || '#000000');
+            return <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill={hex} />;
+          })
+        )}
+      </svg>
+    );
+  };
 
   const handleDownloadPng = async () => {
     if (!sprite) return;
@@ -127,9 +174,123 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </button>
         </div>
 
-        {/* Modal Body - 5 Export Channels */}
+        {/* Modal Body - Export Channels */}
         <div className="p-6 overflow-y-auto space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* 0. High-Res GitHub & SNS Profile Avatar */}
+            <div className="bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950/40 border-2 border-emerald-500/50 rounded-xl p-5 shadow-xl md:col-span-2 flex flex-col sm:flex-row items-center gap-6 justify-between">
+              <div className="flex-1 space-y-3 w-full">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-pixel text-xs text-emerald-400 flex items-center gap-2">
+                    <User className="w-4 h-4 text-emerald-400" />
+                    GITHUB & SNS PROFILE AVATAR
+                  </span>
+                  <span className="text-[10px] bg-emerald-500/20 text-emerald-300 font-mono px-2 py-0.5 rounded border border-emerald-500/40 flex items-center gap-1">
+                    <Sparkles className="w-3 h-3" />
+                    Pixel-Perfect (No Blur)
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  GitHub、X (Twitter)、Discord、Slack のアイコン用高解像度PNG。アップロード時にぼやけないニアレストネイバー補間で出力します。
+                </p>
+
+                {/* Avatar Settings Bar */}
+                <div className="flex flex-wrap items-center gap-3 bg-slate-950/80 p-2.5 rounded-lg border border-slate-800">
+                  {/* Resolution Selector */}
+                  <div className="flex items-center gap-1">
+                    <span className="text-[11px] text-slate-400 font-mono mr-1">Size:</span>
+                    {[
+                      { scale: 16, label: '256px' },
+                      { scale: 32, label: '512px (推奨)' },
+                      { scale: 64, label: '1024px' }
+                    ].map((s) => (
+                      <button
+                        key={s.scale}
+                        type="button"
+                        onClick={() => setAvatarScale(s.scale)}
+                        className={`px-2 py-1 text-xs font-mono rounded transition-colors ${
+                          avatarScale === s.scale
+                            ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
+                            : 'text-slate-400 hover:text-white bg-slate-900'
+                        }`}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Background Selector */}
+                  <div className="flex items-center gap-1">
+                    <span className="text-[11px] text-slate-400 font-mono mr-1">BG:</span>
+                    {[
+                      { id: 'transparent', label: '透過' },
+                      { id: '#0f172a', label: 'Dark' },
+                      { id: '#1d2b53', label: 'Navy' },
+                      { id: '#7e2553', label: 'Wine' }
+                    ].map((bg) => (
+                      <button
+                        key={bg.id}
+                        type="button"
+                        onClick={() => setAvatarBg(bg.id as any)}
+                        className={`px-2 py-1 text-xs font-medium rounded transition-colors ${
+                          avatarBg === bg.id
+                            ? 'bg-emerald-500 text-slate-950 font-bold'
+                            : 'text-slate-400 hover:text-white bg-slate-900'
+                        }`}
+                      >
+                        {bg.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Frame Selector if animated */}
+                  {sprite && sprite.frames && sprite.frames.length > 1 && (
+                    <div className="flex items-center gap-1">
+                      <span className="text-[11px] text-slate-400 font-mono mr-1">Frame:</span>
+                      {sprite.frames.map((_, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setAvatarFrame(idx)}
+                          className={`px-2 py-0.5 text-xs font-mono rounded ${
+                            avatarFrame === idx
+                              ? 'bg-emerald-400 text-slate-950 font-bold'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          F{idx}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  onClick={handleDownloadAvatar}
+                  disabled={!sprite || isExporting !== null}
+                  className="w-full sm:w-auto px-6 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-xs rounded-lg shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download Avatar PNG ({(sprite?.size || 16) * avatarScale}x{(sprite?.size || 16) * avatarScale})</span>
+                </button>
+              </div>
+
+              {/* Circle Avatar Preview (As seen on GitHub / X / Discord) */}
+              <div className="flex flex-col items-center gap-2 shrink-0">
+                <span className="text-[10px] text-slate-400 font-mono">Circle Preview</span>
+                <div
+                  className="w-28 h-28 rounded-full border-2 border-emerald-400/80 shadow-2xl overflow-hidden flex items-center justify-center p-3 relative"
+                  style={{
+                    backgroundColor: avatarBg === 'transparent' ? '#0f172a' : avatarBg,
+                    backgroundImage: avatarBg === 'transparent' ? 'radial-gradient(#334155 1px, transparent 1px)' : undefined,
+                    backgroundSize: '8px 8px'
+                  }}
+                >
+                  {renderAvatarSvg()}
+                </div>
+                <span className="text-[10px] text-emerald-400 font-mono">SNS / GitHub 丸枠表示</span>
+              </div>
+            </div>
             {/* 1. Pyxel Native Package (.pyxres) */}
             <div className="bg-gradient-to-br from-slate-950 to-slate-900 border-2 border-rose-500/40 rounded-xl p-5 shadow-lg flex flex-col justify-between">
               <div>

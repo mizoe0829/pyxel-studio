@@ -1,6 +1,8 @@
 import os
 import io
 import asyncio
+import re
+import urllib.parse
 from fastapi import FastAPI, Response, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -75,15 +77,21 @@ def api_generate_sound(req: SoundGenerateRequest):
     sound_data = generate_sound(req)
     return sound_data
 
+def safe_content_disposition(base_name: str, ext: str) -> dict:
+    safe_ascii = re.sub(r'[^a-zA-Z0-9_\-]', '_', base_name).strip('_') or "asset"
+    encoded_utf8 = urllib.parse.quote(f"{base_name}.{ext}")
+    return {
+        "Content-Disposition": f"attachment; filename=\"{safe_ascii}.{ext}\"; filename*=UTF-8''{encoded_utf8}"
+    }
+
 @app.post("/api/export/pyxres")
 def api_export_pyxres(req: PyxresExportRequest):
     """Exports native Pyxel .pyxres binary resource file for direct pyxel.load(...)"""
     zip_bytes = generate_pyxel_resource_zip(req.sprite, req.sound)
-    filename = f"{req.project_name}.pyxres"
     return Response(
         content=zip_bytes,
         media_type="application/octet-stream",
-        headers={"Content-Disposition": f"attachment; filename={filename}"}
+        headers=safe_content_disposition(req.project_name, "pyxres")
     )
 
 @app.post("/api/export/png")
@@ -93,13 +101,14 @@ def api_export_png(req: ExportPngRequest):
         sprite=req.sprite,
         scale=req.scale,
         transparent_bg=req.transparent_bg,
-        frame_index=req.frame_index
+        frame_index=req.frame_index,
+        bg_color=req.bg_color
     )
-    filename = f"{req.sprite.name}_scale{req.scale}x.png"
+    dim = (req.sprite.width or 16) * req.scale
     return Response(
         content=png_bytes,
         media_type="image/png",
-        headers={"Content-Disposition": f"attachment; filename={filename}"}
+        headers=safe_content_disposition(f"{req.sprite.name}_{dim}x{dim}", "png")
     )
 
 @app.post("/api/export/gif")
@@ -111,33 +120,30 @@ def api_export_gif(req: ExportPngRequest):
         transparent_bg=False,
         frame_duration_ms=150
     )
-    filename = f"{req.sprite.name}_anim.gif"
     return Response(
         content=gif_bytes,
         media_type="image/gif",
-        headers={"Content-Disposition": f"attachment; filename={filename}"}
+        headers=safe_content_disposition(f"{req.sprite.name}_anim", "gif")
     )
 
 @app.post("/api/export/wav")
 def api_export_wav(req: ExportWavRequest):
     """Synthesizes and exports pure retro PSG sound as WAV audio file"""
     wav_bytes = synthesize_wav_bytes(req.sound, req.sample_rate)
-    filename = f"{req.sound.name}.wav"
     return Response(
         content=wav_bytes,
         media_type="audio/wav",
-        headers={"Content-Disposition": f"attachment; filename={filename}"}
+        headers=safe_content_disposition(req.sound.name, "wav")
     )
 
 @app.post("/api/export/python")
 def api_export_python(req: PyxresExportRequest):
     """Generates standalone Python script ready to run with pyxel run app.py"""
     script_str = generate_python_runner_script(req.sprite, req.sound)
-    filename = f"{req.project_name}_main.py"
     return Response(
         content=script_str,
         media_type="text/plain; charset=utf-8",
-        headers={"Content-Disposition": f"attachment; filename={filename}"}
+        headers=safe_content_disposition(f"{req.project_name}_main", "py")
     )
 
 # --- Storage / Library Endpoints ---

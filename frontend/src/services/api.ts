@@ -132,6 +132,38 @@ export async function downloadPng(sprite: SpriteData, scale: number = 4, transpa
   triggerBlobDownload(blob, `${sprite.name || 'sprite'}_x${scale}.png`);
 }
 
+export async function downloadAvatarPng(
+  sprite: SpriteData,
+  scale: number = 32,
+  transparent: boolean = true,
+  frameIndex: number = 0,
+  bgColor?: string
+) {
+  const payload = {
+    sprite: {
+      name: sprite.name || 'avatar',
+      width: sprite.size || sprite.width || 16,
+      height: sprite.size || sprite.height || 16,
+      frames: sprite.frames,
+      pyxel_image_code: sprite.code_snippet || sprite.pyxel_image_code || ''
+    },
+    scale: scale,
+    transparent_bg: transparent,
+    frame_index: frameIndex,
+    bg_color: bgColor || null
+  };
+
+  const res = await fetch(`${API_BASE}/export/png`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error('Failed to export Avatar PNG');
+  const blob = await res.blob();
+  const pixelDimension = (sprite.size || sprite.width || 16) * scale;
+  triggerBlobDownload(blob, `${sprite.name || 'avatar'}_${pixelDimension}x${pixelDimension}.png`);
+}
+
 export async function downloadGif(sprite: SpriteData, scale: number = 4, fps: number = 8) {
   const payload = {
     sprite: {

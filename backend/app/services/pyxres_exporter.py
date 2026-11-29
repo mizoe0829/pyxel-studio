@@ -53,7 +53,13 @@ def generate_pyxel_resource_zip(sprite: Optional[SpriteData], sound: Optional[So
 
     return zip_buffer.getvalue()
 
-def generate_png_spritesheet(sprite: SpriteData, scale: int = 4, transparent_bg: bool = True, frame_index: Optional[int] = None) -> bytes:
+def generate_png_spritesheet(
+    sprite: SpriteData,
+    scale: int = 4,
+    transparent_bg: bool = True,
+    frame_index: Optional[int] = None,
+    bg_color: Optional[str] = None
+) -> bytes:
     """Generates PNG spritesheet or single frame with pixel-perfect upscale"""
     target_frames = [sprite.frames[frame_index]] if frame_index is not None and 0 <= frame_index < len(sprite.frames) else sprite.frames
     num_frames = len(target_frames)
@@ -61,8 +67,18 @@ def generate_png_spritesheet(sprite: SpriteData, scale: int = 4, transparent_bg:
     total_w = sprite.width * num_frames
     total_h = sprite.height
 
+    # Parse solid background color if provided and not transparent
+    default_bg = (0, 0, 0, 0)
+    if not transparent_bg and bg_color:
+        try:
+            hex_c = bg_color.lstrip('#')
+            if len(hex_c) == 6:
+                default_bg = (int(hex_c[0:2], 16), int(hex_c[2:4], 16), int(hex_c[4:6], 16), 255)
+        except Exception:
+            default_bg = (15, 23, 42, 255) # Fallback slate-900
+
     # Create base image at 1x resolution
-    img = Image.new("RGBA", (total_w, total_h), (0, 0, 0, 0))
+    img = Image.new("RGBA", (total_w, total_h), default_bg)
     pixels = img.load()
 
     for f_idx, frame in enumerate(target_frames):
@@ -71,6 +87,8 @@ def generate_png_spritesheet(sprite: SpriteData, scale: int = 4, transparent_bg:
             for x, col_idx in enumerate(row):
                 if transparent_bg and col_idx == 0:
                     pixels[x_offset + x, y] = (0, 0, 0, 0)
+                elif not transparent_bg and col_idx == 0:
+                    pixels[x_offset + x, y] = default_bg
                 else:
                     r, g, b = get_rgb(col_idx)
                     pixels[x_offset + x, y] = (r, g, b, 255)

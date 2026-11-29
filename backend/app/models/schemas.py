@@ -44,9 +44,10 @@ class PyxresExportRequest(BaseModel):
 
 class ExportPngRequest(BaseModel):
     sprite: SpriteData
-    scale: int = Field(4, ge=1, le=16, description="Upscale multiplier")
+    scale: int = Field(4, ge=1, le=64, description="Upscale multiplier (up to 64x for 1024x1024 / 512x512 avatars)")
     transparent_bg: bool = Field(True, description="Whether color 0 is transparent")
-    frame_index: Optional[int] = Field(None, description="Specific frame or all in spritesheet")
+    frame_index: Optional[int] = Field(None, description="Specific frame index for single avatar, or None for all frames")
+    bg_color: Optional[str] = Field(None, description="Optional solid hex background (e.g. '#0f172a') when transparent_bg is false")
 
 class ExportWavRequest(BaseModel):
     sound: SoundData
