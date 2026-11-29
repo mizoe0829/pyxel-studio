@@ -1,6 +1,7 @@
 import json
 import copy
 import logging
+import concurrent.futures
 import re
 from typing import Optional, Dict, Any, List
 from app.core.config import settings
@@ -82,8 +83,8 @@ Example for {size}x{size}:
 
     user_prompt = f"Create a masterpiece 16-color retro Pyxel pixel art sprite ({size}x{size}) for: '{prompt}' (Archetype: {archetype}). Focus on exquisite shading, clear silhouette, and personality."
 
-    try:
-        response = client.models.generate_content(
+    def _call_gemini():
+        return client.models.generate_content(
             model=settings.GEMINI_MODEL,
             contents=user_prompt,
             config={
@@ -92,6 +93,12 @@ Example for {size}x{size}:
                 "temperature": 0.4,
             }
         )
+
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(_call_gemini)
+            response = future.result(timeout=8.0) # Maximum 8 seconds timeout
+
         if not response.text:
             return None
 
