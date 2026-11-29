@@ -65,6 +65,15 @@ def delete_sprite_from_library(item_id: str) -> bool:
         return True
     return False
 
+def rename_sprite_in_library(item_id: str, new_name: str) -> Optional[Dict[str, Any]]:
+    lib = load_library()
+    for s in lib.get("sprites", []):
+        if s.get("id") == item_id:
+            s["name"] = new_name.strip()
+            save_library(lib)
+            return s
+    return None
+
 # --- Sounds ---
 def get_saved_sounds() -> List[Dict[str, Any]]:
     lib = load_library()
@@ -99,3 +108,12 @@ def delete_sound_from_library(item_id: str) -> bool:
         save_library(lib)
         return True
     return False
+
+def rename_sound_in_library(item_id: str, new_name: str) -> Optional[Dict[str, Any]]:
+    lib = load_library()
+    for s in lib.get("sounds", []):
+        if s.get("id") == item_id:
+            s["name"] = new_name.strip()
+            save_library(lib)
+            return s
+    return None

@@ -329,6 +329,15 @@ export async function deleteSpriteFromLibrary(itemId: string): Promise<boolean> 
   return res.ok;
 }
 
+export async function renameSpriteInLibrary(itemId: string, newName: string): Promise<boolean> {
+  const res = await fetch(`${API_BASE}/library/sprites/${itemId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: newName })
+  });
+  return res.ok;
+}
+
 export async function fetchSavedSounds(): Promise<SoundData[]> {
   const res = await fetch(`${API_BASE}/library/sounds`);
   if (!res.ok) return [];
@@ -371,6 +380,15 @@ export async function saveSoundToLibrary(sound: SoundData): Promise<SoundData> {
 
 export async function deleteSoundFromLibrary(itemId: string): Promise<boolean> {
   const res = await fetch(`${API_BASE}/library/sounds/${itemId}`, { method: 'DELETE' });
+  return res.ok;
+}
+
+export async function renameSoundInLibrary(itemId: string, newName: string): Promise<boolean> {
+  const res = await fetch(`${API_BASE}/library/sounds/${itemId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: newName })
+  });
   return res.ok;
 }
 

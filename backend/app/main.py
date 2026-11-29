@@ -148,8 +148,8 @@ def api_export_python(req: PyxresExportRequest):
 
 # --- Storage / Library Endpoints ---
 from app.services.storage_service import (
-    get_saved_sprites, save_sprite_to_library, delete_sprite_from_library,
-    get_saved_sounds, save_sound_to_library, delete_sound_from_library
+    get_saved_sprites, save_sprite_to_library, delete_sprite_from_library, rename_sprite_in_library,
+    get_saved_sounds, save_sound_to_library, delete_sound_from_library, rename_sound_in_library
 )
 
 @app.get("/api/library/sprites")
@@ -159,6 +159,16 @@ def api_get_saved_sprites():
 @app.post("/api/library/sprites")
 def api_save_sprite(payload: dict):
     return save_sprite_to_library(payload)
+
+@app.patch("/api/library/sprites/{item_id}")
+def api_rename_sprite(item_id: str, payload: dict):
+    new_name = payload.get("name", "").strip()
+    if not new_name:
+        raise HTTPException(status_code=400, detail="Name cannot be empty")
+    updated = rename_sprite_in_library(item_id, new_name)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Sprite not found")
+    return updated
 
 @app.delete("/api/library/sprites/{item_id}")
 def api_delete_sprite(item_id: str):
@@ -172,6 +182,16 @@ def api_get_saved_sounds():
 @app.post("/api/library/sounds")
 def api_save_sound(payload: dict):
     return save_sound_to_library(payload)
+
+@app.patch("/api/library/sounds/{item_id}")
+def api_rename_sound(item_id: str, payload: dict):
+    new_name = payload.get("name", "").strip()
+    if not new_name:
+        raise HTTPException(status_code=400, detail="Name cannot be empty")
+    updated = rename_sound_in_library(item_id, new_name)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Sound not found")
+    return updated
 
 @app.delete("/api/library/sounds/{item_id}")
 def api_delete_sound(item_id: str):
