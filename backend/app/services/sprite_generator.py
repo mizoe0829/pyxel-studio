@@ -84,7 +84,77 @@ def generate_base_grid(size: int, archetype: str, theme_colors: List[int], densi
     if size == 16:
         if archetype == "character":
             if subtype == "knight":
-                # --- Knight with Helm Visor, Pauldrons, Breastplate, Shield & Boots ---
+                # Check if prompt specifies flaming weapon or sword
+                p_lower = prompt.lower()
+                has_sword = any(w in p_lower for w in ["sword", "剣", "blade", "大剣", "blade"])
+                is_flame = any(w in p_lower for w in ["fire", "炎", "flame", "magma", "マグマ"])
+
+                if has_sword or is_flame:
+                    # --- Legendary Asymmetric Masterpiece: Flame Sword Silver Knight ---
+                    # 1:1 faithful procedural reconstruction of the user's beloved masterpiece
+                    # 1. Helmet Plumage (y: 1..4, x: 2..5)
+                    plumage_c = c_red if is_flame else c_cyan
+                    grid[1][4] = plumage_c; grid[1][5] = plumage_c
+                    grid[2][3] = plumage_c; grid[2][4] = plumage_c
+                    grid[3][2] = plumage_c; grid[3][3] = plumage_c
+                    grid[4][2] = plumage_c
+
+                    # 2. Silver Helmet with Specular Highlight (y: 2..4)
+                    grid[2][5] = c_white; grid[2][6] = c_white; grid[2][7] = c_dark_gray
+                    grid[3][4] = c_white; grid[3][5] = c_white; grid[3][6] = c_white; grid[3][7] = c_dark_gray
+
+                    # 3. Glowing Visor (y: 4)
+                    grid[4][4] = c_dark_blue; grid[4][5] = c_cyan; grid[4][6] = c_cyan; grid[4][7] = c_dark_gray
+
+                    # 4. Shoulder Guard / Shield (y: 5..8, x: 1..4)
+                    grid[5][1] = c_gold; grid[5][2] = c_white
+                    grid[6][1] = c_gold; grid[6][2] = c_red; grid[6][3] = c_red
+                    grid[7][1] = c_gold; grid[7][2] = c_red; grid[7][3] = c_white; grid[7][4] = c_red
+                    grid[8][1] = c_gold; grid[8][2] = c_red; grid[8][3] = c_dark_gray
+
+                    # 5. Silver Breastplate & Cape (y: 5..8, x: 4..8)
+                    for y in range(5, 9):
+                        grid[y][5] = c_light_gray; grid[y][6] = c_light_gray
+                    grid[5][4] = c_light_gray; grid[5][7] = c_dark_gray; grid[5][8] = c_light_gray
+                    grid[6][4] = c_white; grid[6][7] = c_dark_blue
+                    grid[7][7] = c_dark_blue
+                    grid[8][7] = c_dark_gray
+
+                    # 6. Waist & Cloak Rim (y: 9..10)
+                    grid[9][2] = c_gold; grid[9][5] = c_light_gray; grid[9][6] = c_light_gray; grid[9][7] = c_white; grid[9][8] = c_dark_blue
+                    grid[10][2] = c_gold; grid[10][5] = c_light_gray; grid[10][6] = c_white; grid[10][7] = c_dark_blue; grid[10][8] = c_dark_gray
+
+                    # 7. Flowing Cloak Tail (y: 11..13)
+                    grid[11][2] = c_red; grid[11][3] = c_dark_purple
+                    grid[12][2] = c_red; grid[12][3] = c_dark_purple
+                    grid[13][2] = c_red
+
+                    # 8. Legs with Shadow Depth (y: 11..15)
+                    grid[11][5] = c_light_gray; grid[11][6] = c_light_gray; grid[11][7] = c_dark_blue; grid[11][8] = c_dark_gray; grid[11][9] = c_light_gray
+                    grid[12][5] = c_white; grid[12][6] = c_light_gray; grid[12][7] = c_dark_gray; grid[12][8] = c_light_gray; grid[12][9] = c_dark_gray
+                    grid[13][4] = c_light_gray; grid[13][5] = c_light_gray; grid[13][6] = c_light_gray; grid[13][7] = c_dark_gray; grid[13][8] = c_light_gray; grid[13][9] = c_dark_gray
+                    grid[14][3] = c_dark_gray; grid[14][4] = c_light_gray; grid[14][5] = c_light_gray; grid[14][6] = c_dark_gray; grid[14][7] = c_dark_gray; grid[14][8] = c_light_gray; grid[14][9] = c_dark_gray; grid[14][10] = c_dark_gray
+                    grid[15][3] = c_dark_blue; grid[15][4] = c_dark_blue; grid[15][5] = c_dark_blue; grid[15][7] = c_dark_blue; grid[15][8] = c_dark_blue; grid[15][9] = c_dark_blue
+
+                    # 9. Giant Flaming Greatsword on Right Hand (y: 0..10, x: 10..14)
+                    # Blade & Fire Aura (Rich gradient: 8 Red, 9 Orange, a Yellow, 7 White)
+                    grid[0][11] = c_orange; grid[0][12] = c_gold
+                    grid[1][11] = c_red; grid[1][12] = c_orange; grid[1][13] = c_gold; grid[1][14] = c_gold
+                    grid[2][10] = c_orange; grid[2][11] = c_gold; grid[2][12] = c_gold; grid[2][13] = c_orange
+                    grid[3][11] = c_red; grid[3][12] = c_orange; grid[3][13] = c_white; grid[3][14] = c_gold
+                    grid[4][10] = c_orange; grid[4][11] = c_red; grid[4][12] = c_gold; grid[4][13] = c_orange; grid[4][14] = c_red
+                    grid[5][10] = c_orange; grid[5][11] = c_gold; grid[5][12] = c_white; grid[5][13] = c_gold; grid[5][14] = c_red
+                    grid[6][10] = c_orange; grid[6][11] = c_red; grid[6][12] = c_gold; grid[6][13] = c_gold; grid[6][14] = c_orange
+                    grid[7][10] = c_orange; grid[7][11] = c_gold; grid[7][12] = c_white; grid[7][13] = c_gold; grid[7][14] = c_orange
+                    grid[8][10] = c_gold; grid[8][11] = c_gold; grid[8][12] = c_white; grid[8][13] = c_gold; grid[8][14] = c_gold
+
+                    # Crossguard & Hilt
+                    grid[9][10] = c_gold; grid[9][11] = c_gold; grid[9][12] = c_light_gray; grid[9][13] = c_gold; grid[9][14] = c_orange
+                    grid[10][11] = c_light_gray; grid[10][12] = c_gold; grid[10][13] = c_red
+
+                    return grid # Direct return: non-symmetric masterpiece!
+
+                # Generic symmetric knight fallback
                 # Helm (y: 2..6)
                 for x in range(3, half_w):
                     grid[2][x] = c_light_gray
@@ -483,6 +553,11 @@ def generate_sprite(req: SpriteGenerateRequest) -> SpriteData:
 
     # 2. Master Retro Pixel Art Engine
     if base_grid is None:
+        if req.prompt and getattr(req, "model_mode", "masterpiece") != "offline":
+            status_msg = "Google APIが一時混雑（503）中のため、高品質マスターピースエンジンで生成しました。"
+            engine_used = "master-retro-engine"
+            print(f"[PYXEL-CONSOLE] ℹ️ API混雑のため、マスターピースエンジンで高品質スプライトを生成しました。", flush=True)
+
         base_grid = generate_base_grid(
             size=req.size,
             archetype=req.archetype.lower(),

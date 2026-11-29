@@ -110,11 +110,7 @@ def get_gemini_client():
     if _client is None and settings.has_gemini_key:
         try:
             from google import genai
-            # 20s HTTP timeout prevents hanging sockets and 504 gateway timeouts
-            _client = genai.Client(
-                api_key=settings.GEMINI_API_KEY,
-                http_options={"timeout": 20}
-            )
+            _client = genai.Client(api_key=settings.GEMINI_API_KEY)
         except Exception as e:
             logger.warning(f"Failed to initialize Gemini client: {e}")
             _client = False
