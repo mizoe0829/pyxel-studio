@@ -110,7 +110,11 @@ def get_gemini_client():
     if _client is None and settings.has_gemini_key:
         try:
             from google import genai
-            _client = genai.Client(api_key=settings.GEMINI_API_KEY)
+            # 20s HTTP timeout prevents hanging sockets and 504 gateway timeouts
+            _client = genai.Client(
+                api_key=settings.GEMINI_API_KEY,
+                http_options={"timeout": 20}
+            )
         except Exception as e:
             logger.warning(f"Failed to initialize Gemini client: {e}")
             _client = False
@@ -226,9 +230,13 @@ Return a JSON object containing keys: 'name', 'archetype', and 'grid' (array of 
                         logger.warning(f"Model {target_model} 503 high demand spike, retrying in 1.5s...")
                         time.sleep(1.5)
                         continue
+                    elif "503" in err_str:
+                        last_status_msg = "Gemini 3.8 が一時的な混雑（503）中のため、高速AIで神作画を生成しました。"
+                        logger.warning(f"Model {target_model} 503 spike, switching to fast fallback...")
+                        break
                     elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                        last_status_msg = "Gemini 3.8 の無料枠上限（1日20回）に達しました。高速AIで生成しました。"
-                        logger.warning(f"Model {target_model} quota exhausted (429), trying fallback...")
+                        last_status_msg = "Gemini 3.8 の無料枠上限（1日20回）に達したため、高速AIで生成しました。"
+                        logger.warning(f"Model {target_model} quota exhausted (429), switching to fast fallback...")
                         break
                     else:
                         logger.warning(f"Model {target_model} attempt failed: {ex}")
@@ -236,10 +244,7 @@ Return a JSON object containing keys: 'name', 'archetype', and 'grid' (array of 
         return None
 
     try:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(_call_gemini)
-            response = future.result(timeout=35.0) # 35 seconds timeout for 3.8
-
+        response = _call_gemini()
         if not response or not response.text:
             return None
 

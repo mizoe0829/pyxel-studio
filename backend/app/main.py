@@ -1,5 +1,6 @@
 import os
 import io
+import asyncio
 from fastapi import FastAPI, Response, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -61,10 +62,10 @@ def get_palette():
     return PYXEL_PALETTE
 
 @app.post("/api/sprite/generate", response_model=SpriteData)
-def api_generate_sprite(req: SpriteGenerateRequest):
+async def api_generate_sprite(req: SpriteGenerateRequest):
     """Generates procedural 16-color sprite & walk animation with optional prompt steering"""
     req = steer_sprite_request(req)
-    sprite_data = generate_sprite(req)
+    sprite_data = await asyncio.to_thread(generate_sprite, req)
     return sprite_data
 
 @app.post("/api/sound/generate", response_model=SoundData)
