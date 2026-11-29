@@ -227,18 +227,27 @@ Return a JSON object containing keys: 'name', 'archetype', and 'grid' (array of 
                 except Exception as ex:
                     err_str = str(ex)
                     if "503" in err_str and attempt == 0:
+                        print(f"[PYXEL-CONSOLE] ⚠️ 【503 混雑検知】{target_model} が混雑スパイク中。1.5秒後に再試行行います...", flush=True)
                         logger.warning(f"Model {target_model} 503 high demand spike, retrying in 1.5s...")
                         time.sleep(1.5)
                         continue
                     elif "503" in err_str:
-                        last_status_msg = "Gemini 3.8 が一時的な混雑（503）中のため、高速AIで神作画を生成しました。"
+                        last_status_msg = "Gemini 3.8 が一時混雑（503）中のため、高速AIで神作画を生成しました。"
+                        print(f"\n=======================================================\n[PYXEL-CONSOLE] ⚠️ 【503 一時混雑】\n{target_model} が混雑中のため、高速AI（Few-shot神画質）にフォールバックしました。\n=======================================================\n", flush=True)
                         logger.warning(f"Model {target_model} 503 spike, switching to fast fallback...")
                         break
                     elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
                         last_status_msg = "Gemini 3.8 の無料枠上限（1日20回）に達したため、高速AIで生成しました。"
+                        print(f"\n=======================================================\n[PYXEL-CONSOLE] ⚠️ 【429 クォータ上限到達】\n{target_model} の無料枠（1日20回）に達しました。高速AIにフォールバックしました。\n時間を置いて再試行するか、高速AIモードをご利用ください。\n=======================================================\n", flush=True)
                         logger.warning(f"Model {target_model} quota exhausted (429), switching to fast fallback...")
                         break
+                    elif "timeout" in err_str.lower():
+                        last_status_msg = "Gemini 3.8 の応答がタイムアウトしたため、高速AIで生成しました。"
+                        print(f"\n=======================================================\n[PYXEL-CONSOLE] ⚠️ 【タイムアウト発生】\n{target_model} の通信がタイムアウトしました。高速AIにフォールバックしました。\n=======================================================\n", flush=True)
+                        logger.warning(f"Model {target_model} timed out, switching to fast fallback...")
+                        break
                     else:
+                        print(f"[PYXEL-CONSOLE] ⚠️ 【APIエラー】{target_model}: {ex}", flush=True)
                         logger.warning(f"Model {target_model} attempt failed: {ex}")
                         break
         return None

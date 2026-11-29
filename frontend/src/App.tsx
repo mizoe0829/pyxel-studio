@@ -73,6 +73,10 @@ export const App: React.FC = () => {
   const handleGenerateSprite = async (req: SpriteGenerateRequest) => {
     setIsGeneratingSprite(true);
     setBannerNotice(null);
+    console.info(
+      `%c[Pyxel Studio] 🚀 スプライト生成リクエスト: "${req.prompt || req.archetype}" (Mode: ${req.model_mode || 'masterpiece'})`,
+      'color: #38bdf8; font-weight: bold; font-size: 11px;'
+    );
     try {
       const result = await generateSprite(req);
       setSprite(result);
@@ -81,8 +85,11 @@ export const App: React.FC = () => {
         setBannerNotice(result.message);
       }
     } catch (err) {
-      console.error('Sprite generation error:', err);
-      alert('Failed to generate sprite. Please ensure backend is running.');
+      console.error(
+        `%c[Pyxel Studio] ❌ スプライト生成失敗: ${err}`,
+        'background: #881337; color: #fecdd3; padding: 4px 8px; border-radius: 4px; font-weight: bold;'
+      );
+      alert('スプライトの生成に失敗しました。コンソールをご確認ください。');
     } finally {
       setIsGeneratingSprite(false);
     }

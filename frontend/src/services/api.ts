@@ -33,8 +33,37 @@ export async function generateSprite(req: SpriteGenerateRequest): Promise<Sprite
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error('Failed to generate sprite');
+
+  if (!res.ok) {
+    if (res.status === 504) {
+      console.error(
+        '%c[Pyxel Studio] ❌ 504 Gateway Timeout: サーバーの応答制限時間を超過しました。',
+        'background: #7f1d1d; color: #fca5a5; padding: 4px 8px; border-radius: 4px; font-weight: bold;'
+      );
+    } else if (res.status === 429) {
+      console.warn(
+        '%c[Pyxel Studio] ⚠️ 429 Too Many Requests: リクエスト上限に達しました。時間を置いてください。',
+        'background: #78350f; color: #fef08a; padding: 4px 8px; border-radius: 4px; font-weight: bold;'
+      );
+    }
+    throw new Error(`Failed to generate sprite: HTTP ${res.status}`);
+  }
+
   const data = await res.json();
+
+  if (data.message) {
+    console.warn(
+      `%c[Pyxel Studio] ⚠️ 上限・混雑通知\n%c${data.message}\n%c使用エンジン: ${data.engine}`,
+      'background: #78350f; color: #fef08a; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 12px;',
+      'color: #fde047; font-weight: 500; font-size: 11px;',
+      'color: #a3e635; font-size: 11px;'
+    );
+  } else {
+    console.log(
+      `%c[Pyxel Studio] ✨ 生成完了: ${data.name} (Crafted by: ${data.engine || 'procedural'})`,
+      'background: #14532d; color: #bbf7d0; padding: 2px 6px; border-radius: 4px; font-size: 11px;'
+    );
+  }
   return {
     id: data.name,
     name: data.name,
