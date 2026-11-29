@@ -11,7 +11,7 @@ services:
       - ./backend/data:/app/data
     environment:
       - GEMINI_API_KEY=${GEMINI_API_KEY}
-      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.8-flash}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.1-flash-lite}
       - HOST=0.0.0.0
       - PORT=8000
     restart: unless-stopped

@@ -84,15 +84,24 @@ Example for {size}x{size}:
     user_prompt = f"Create a masterpiece 16-color retro Pyxel pixel art sprite ({size}x{size}) for: '{prompt}' (Archetype: {archetype}). Focus on exquisite shading, clear silhouette, and personality."
 
     def _call_gemini():
-        return client.models.generate_content(
-            model=settings.GEMINI_MODEL,
-            contents=user_prompt,
-            config={
-                "system_instruction": system_instruction,
-                "response_mime_type": "application/json",
-                "temperature": 0.4,
-            }
-        )
+        for target_model in [settings.GEMINI_MODEL, "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]:
+            try:
+                res = client.models.generate_content(
+                    model=target_model,
+                    contents=user_prompt,
+                    config={
+                        "system_instruction": system_instruction,
+                        "response_mime_type": "application/json",
+                        "temperature": 0.4,
+                        "max_output_tokens": 500,
+                    }
+                )
+                if res.text:
+                    return res
+            except Exception as ex:
+                logger.warning(f"Model {target_model} attempt failed: {ex}")
+                continue
+        return None
 
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
