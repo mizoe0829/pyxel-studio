@@ -41,7 +41,7 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
   const [theme, setTheme] = useState<SpriteTheme>('classic');
   const [size, setSize] = useState<8 | 16>(16);
   const [prompt, setPrompt] = useState<string>('');
-  const [generationMode, setGenerationMode] = useState<'fast' | 'masterpiece' | 'offline'>('fast');
+  const [generationMode, setGenerationMode] = useState<'masterpiece' | 'fast' | 'offline'>('masterpiece');
   const [symmetry, setSymmetry] = useState<boolean>(true);
   const [density, setDensity] = useState<number>(0.65);
 
@@ -114,28 +114,28 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
           <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-lg border border-slate-800">
             <button
               type="button"
+              onClick={() => setGenerationMode('masterpiece')}
+              className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition-all ${
+                generationMode === 'masterpiece'
+                  ? 'bg-gradient-to-r from-purple-600 via-rose-500 to-amber-500 text-white shadow-lg shadow-purple-500/25 font-semibold border border-purple-400/40'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-900'
+              }`}
+              title="Gemini 3.8 Masterpiece: 最高峰の美術センス・ハイライト・エフェクト"
+            >
+              <span>👑 神作画 (3.8)</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setGenerationMode('fast')}
               className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition-all ${
                 generationMode === 'fast'
                   ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-md font-semibold'
                   : 'text-slate-400 hover:text-white hover:bg-slate-900'
               }`}
-              title="Fast AI: Masterpiece few-shot guidance in ~1.5s with no daily quota limits"
+              title="高速AI: 1〜2秒応答・回数制限なしのサブモード"
             >
               <Sparkles className="w-3 h-3 text-amber-300" />
               <span>✨ 高速AI</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setGenerationMode('masterpiece')}
-              className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition-all ${
-                generationMode === 'masterpiece'
-                  ? 'bg-purple-600 text-white shadow-md font-semibold border border-purple-400/50'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-900'
-              }`}
-              title="Gemini 3.8 Masterpiece: Peak artistic pixel shading (free tier limited to 20/day)"
-            >
-              <span>👑 神作画 (3.8)</span>
             </button>
             <button
               type="button"
@@ -145,7 +145,7 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
                   ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm font-semibold'
                   : 'text-slate-400 hover:text-white hover:bg-slate-900'
               }`}
-              title="Instant Offline: Pure procedural engine with 0.01s latency"
+              title="即時オフライン: API不要 (0.01秒)"
             >
               <span>⚡ 即時 (0.01s)</span>
             </button>

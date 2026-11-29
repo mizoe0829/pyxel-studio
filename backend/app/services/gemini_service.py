@@ -120,16 +120,11 @@ def generate_pixel_art_with_gemini(
     prompt: str,
     size: int = 16,
     archetype: str = "character",
-    model_mode: str = "fast"
-) -> Optional[List[List[int]]]:
+    model_mode: str = "masterpiece"
+) -> Optional[tuple[List[List[int]], str, Optional[str]]]:
     """
     Uses Gemini API to generate an authentic 16-color retro pixel art grid (0-f hex characters)
-    with professional retro game shading, silhouettes, highlights, and outlines.
-    
-    model_mode:
-      - 'fast': Uses fast flash-lite models with few-shot guidance (~1-2s response, unlimited quota)
-      - 'masterpiece': Uses gemini-3.8-flash for maximum artistic nuance (falls back to fast on 429 quota limit)
-      - 'offline': Skips API entirely
+    Returns: Optional[Tuple[grid, engine_name, status_message]]
     """
     if model_mode == "offline":
         return None
@@ -137,7 +132,7 @@ def generate_pixel_art_with_gemini(
     cache_key = f"{size}_{archetype}_{model_mode}_{prompt.strip().lower()}"
     if cache_key in _pixel_art_cache:
         logger.info(f"Returning cached Gemini pixel art for: {prompt}")
-        return copy.deepcopy(_pixel_art_cache[cache_key])
+        return (copy.deepcopy(_pixel_art_cache[cache_key]), "cache", None)
 
     client = get_gemini_client()
     if not client:
@@ -189,47 +184,61 @@ Return a JSON object containing keys: 'name', 'archetype', and 'grid' (array of 
 
     user_prompt = f"Create a masterpiece 16-color retro Pyxel pixel art sprite ({size}x{size}) for: '{prompt}' (Archetype: {archetype}). Emulate the exemplary shading, glowing highlights, and dynamic silhouette demonstrated in the example."
 
-    # Determine model candidate priority based on user's mode
+    # Candidates prioritized for 3.8 Masterpiece
     if model_mode == "masterpiece":
-        candidates = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+        candidates = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
     else:
-        # Fast mode: gemini-3.5-flash-lite (0.5s ultra-fast) -> gemini-3.1-flash-lite (0.8s)
+        # Fast mode
         candidates = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
 
-    def _call_gemini():
-        for target_model in candidates:
-            try:
-                gen_config: Dict[str, Any] = {
-                    "system_instruction": system_instruction,
-                    "response_mime_type": "application/json",
-                    "temperature": 0.35,
-                    "max_output_tokens": 600,
-                }
-                # Only 3.8 supports thinking_budget
-                if "3.8" in target_model:
-                    gen_config["thinking_config"] = {"thinking_budget": 0}
+    used_model_name = candidates[0]
+    last_status_msg = None
 
-                res = client.models.generate_content(
-                    model=target_model,
-                    contents=user_prompt,
-                    config=gen_config
-                )
-                if res.text:
-                    logger.info(f"Generated pixel art successfully using model: {target_model}")
-                    return res
-            except Exception as ex:
-                err_str = str(ex)
-                if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                    logger.warning(f"Model {target_model} quota exhausted (429), trying next lightweight model...")
-                else:
-                    logger.warning(f"Model {target_model} attempt failed: {ex}")
-                continue
+    def _call_gemini():
+        nonlocal used_model_name, last_status_msg
+        import time
+
+        for target_model in candidates:
+            # Try up to 2 times for 503 high-demand temporary spikes
+            for attempt in range(2):
+                try:
+                    gen_config: Dict[str, Any] = {
+                        "system_instruction": system_instruction,
+                        "response_mime_type": "application/json",
+                        "temperature": 0.35,
+                        "max_output_tokens": 650,
+                    }
+                    if "3.8" in target_model:
+                        gen_config["thinking_config"] = {"thinking_budget": 0}
+
+                    res = client.models.generate_content(
+                        model=target_model,
+                        contents=user_prompt,
+                        config=gen_config
+                    )
+                    if res.text:
+                        used_model_name = target_model
+                        logger.info(f"Generated pixel art successfully using model: {target_model}")
+                        return res
+                except Exception as ex:
+                    err_str = str(ex)
+                    if "503" in err_str and attempt == 0:
+                        logger.warning(f"Model {target_model} 503 high demand spike, retrying in 1.5s...")
+                        time.sleep(1.5)
+                        continue
+                    elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                        last_status_msg = "Gemini 3.8 の無料枠上限（1日20回）に達しました。高速AIで生成しました。"
+                        logger.warning(f"Model {target_model} quota exhausted (429), trying fallback...")
+                        break
+                    else:
+                        logger.warning(f"Model {target_model} attempt failed: {ex}")
+                        break
         return None
 
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
             future = executor.submit(_call_gemini)
-            response = future.result(timeout=15.0) # 15 seconds timeout
+            response = future.result(timeout=35.0) # 35 seconds timeout for 3.8
 
         if not response or not response.text:
             return None
@@ -243,8 +252,8 @@ Return a JSON object containing keys: 'name', 'archetype', and 'grid' (array of 
         if len(_pixel_art_cache) > 100:
             _pixel_art_cache.pop(next(iter(_pixel_art_cache)))
 
-        logger.info(f"Successfully generated Gemini pixel art for: {prompt}")
-        return grid
+        logger.info(f"Successfully generated Gemini pixel art for: {prompt} with {used_model_name}")
+        return (grid, used_model_name, last_status_msg)
     except Exception as e:
         logger.warning(f"Gemini pixel art generation failed: {e}")
         return None

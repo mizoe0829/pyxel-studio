@@ -32,6 +32,8 @@ export interface SpriteData {
   palette?: PaletteColor[];
   pyxel_image_code?: string;
   code_snippet?: string;
+  engine?: string;
+  message?: string;
 }
 
 export type SoundPreset = 'jump' | 'laser' | 'explosion' | 'coin' | 'powerup' | 'hit' | 'blip' | 'random';

@@ -24,6 +24,7 @@ export const App: React.FC = () => {
 
   // Sound State
   const [sound, setSound] = useState<SoundData | null>(null);
+  const [bannerNotice, setBannerNotice] = useState<string | null>(null);
 
   // Initial generation on first load
   useEffect(() => {
@@ -71,10 +72,14 @@ export const App: React.FC = () => {
   // Sprite Generation Handler
   const handleGenerateSprite = async (req: SpriteGenerateRequest) => {
     setIsGeneratingSprite(true);
+    setBannerNotice(null);
     try {
       const result = await generateSprite(req);
       setSprite(result);
       setCurrentFrameIdx(0);
+      if (result.message) {
+        setBannerNotice(result.message);
+      }
     } catch (err) {
       console.error('Sprite generation error:', err);
       alert('Failed to generate sprite. Please ensure backend is running.');
@@ -117,13 +122,43 @@ export const App: React.FC = () => {
 
       {/* Main Content Area */}
       <main className="flex-1 p-4 md:p-6 max-w-7xl mx-auto w-full">
+        {/* Quota / Status Notice Banner */}
+        {bannerNotice && (
+          <div className="mb-4 p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-300 text-xs flex items-center justify-between shadow-lg">
+            <span>⚠️ {bannerNotice}</span>
+            <button
+              onClick={() => setBannerNotice(null)}
+              className="text-amber-400 hover:text-white ml-2 text-sm font-bold"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         {activeTab === 'sprite' && sprite && (
           <div className="space-y-6">
-            {/* Palette Bar */}
-            <PaletteBar
-              selectedColorIndex={selectedColorIndex}
-              onSelectColor={setSelectedColorIndex}
-            />
+            {/* Status Bar (Active Engine & Palette) */}
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <PaletteBar
+                selectedColorIndex={selectedColorIndex}
+                onSelectColor={setSelectedColorIndex}
+              />
+              {sprite.engine && (
+                <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-900 border border-slate-800 rounded-lg text-xs font-mono">
+                  <span className="text-slate-400">Crafted by:</span>
+                  <span className={`font-semibold ${
+                    sprite.engine.includes('3.8')
+                      ? 'text-purple-300'
+                      : sprite.engine.includes('flash')
+                      ? 'text-amber-300'
+                      : 'text-emerald-300'
+                  }`}>
+                    {sprite.engine.includes('3.8') && '👑 '}
+                    {sprite.engine}
+                  </span>
+                </div>
+              )}
+            </div>
 
             {/* Studio Workspace: Left (Generator) / Center (Editor) / Right (Preview) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

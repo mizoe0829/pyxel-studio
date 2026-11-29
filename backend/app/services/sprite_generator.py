@@ -458,20 +458,26 @@ def generate_sprite(req: SpriteGenerateRequest) -> SpriteData:
     theme_colors = THEMES.get(req.theme.lower(), THEMES["default"])
 
     base_grid: Optional[List[List[int]]] = None
+    engine_used = "retro-procedural"
+    status_msg = None
 
     # 1. Try Gemini direct pixel art generator if prompt is provided
-    if req.prompt and getattr(req, "model_mode", "fast") != "offline":
+    if req.prompt and getattr(req, "model_mode", "masterpiece") != "offline":
         try:
             from app.services.gemini_service import generate_pixel_art_with_gemini
-            gemini_grid = generate_pixel_art_with_gemini(
+            res = generate_pixel_art_with_gemini(
                 prompt=req.prompt,
                 size=req.size,
                 archetype=req.archetype.lower(),
-                model_mode=getattr(req, "model_mode", "fast")
+                model_mode=getattr(req, "model_mode", "masterpiece")
             )
-            if gemini_grid and len(gemini_grid) == req.size:
-                base_grid = gemini_grid
-                logger.info(f"Using Gemini-generated direct pixel art for '{req.prompt}'")
+            if res:
+                gemini_grid, model_name, notice = res
+                if gemini_grid and len(gemini_grid) == req.size:
+                    base_grid = gemini_grid
+                    engine_used = model_name
+                    status_msg = notice
+                    logger.info(f"Using Gemini-generated direct pixel art ({engine_used}) for '{req.prompt}'")
         except Exception as e:
             logger.warning(f"Gemini direct pixel generation skipped/failed: {e}")
 
@@ -505,5 +511,7 @@ def generate_sprite(req: SpriteGenerateRequest) -> SpriteData:
         width=req.size,
         height=req.size,
         frames=frames,
-        pyxel_image_code=pyxel_code
+        pyxel_image_code=pyxel_code,
+        engine=engine_used,
+        message=status_msg
     )

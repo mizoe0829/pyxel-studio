@@ -25,7 +25,7 @@ export async function generateSprite(req: SpriteGenerateRequest): Promise<Sprite
     has_outline: true,
     seed: req.seed ?? null,
     generate_animation: req.generate_animation ?? true,
-    model_mode: req.model_mode || 'fast',
+    model_mode: req.model_mode || 'masterpiece',
   };
 
   const res = await fetch(`${API_BASE}/sprite/generate`, {
@@ -44,6 +44,8 @@ export async function generateSprite(req: SpriteGenerateRequest): Promise<Sprite
     frames: data.frames,
     pyxel_image_code: data.pyxel_image_code,
     code_snippet: data.pyxel_image_code,
+    engine: data.engine,
+    message: data.message,
   };
 }
 
