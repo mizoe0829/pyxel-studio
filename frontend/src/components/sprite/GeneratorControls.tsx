@@ -62,7 +62,7 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
 }) => {
   const [archetype, setArchetype] = useState<SpriteArchetype>('character');
   const [theme, setTheme] = useState<SpriteTheme>('classic');
-  const [size, setSize] = useState<8 | 16 | 32>(16);
+  const [size, setSize] = useState<8 | 16 | 32 | 64>(16);
   const [prompt, setPrompt] = useState<string>('');
   const [generationMode, setGenerationMode] = useState<'masterpiece' | 'fast' | 'offline'>('masterpiece');
   const [symmetry, setSymmetry] = useState<boolean>(true);
@@ -277,7 +277,7 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
         <div className="grid grid-cols-2 gap-3 pt-1">
           <div>
             <label className="block text-xs font-semibold text-slate-400 mb-1">Canvas Size</label>
-            <div className="grid grid-cols-3 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+            <div className="grid grid-cols-4 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
               <button
                 type="button"
                 onClick={() => setSize(8)}
@@ -307,6 +307,16 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
                 title="32x32 Hi-Bit (SFC / GBA / Modern Pixel)"
               >
                 32x32
+              </button>
+              <button
+                type="button"
+                onClick={() => setSize(64)}
+                className={`py-1 text-[11px] font-mono font-medium rounded transition-colors ${
+                  size === 64 ? 'bg-rose-500 text-white font-bold' : 'text-slate-400 hover:text-white'
+                }`}
+                title="64x64 Masterpiece Hi-Bit (NeoGeo / Arcade)"
+              >
+                64x64
               </button>
             </div>
           </div>

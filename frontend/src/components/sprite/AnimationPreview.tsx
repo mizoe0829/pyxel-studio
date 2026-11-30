@@ -14,7 +14,11 @@ export const AnimationPreview: React.FC<AnimationPreviewProps> = ({ frames, size
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [currentFrame, setCurrentFrame] = useState<number>(0);
   const [fps, setFps] = useState<number>(8);
-  const [scale, setScale] = useState<number>(size === 32 ? 4 : 8);
+  const [scale, setScale] = useState<number>(size === 64 ? 3 : size === 32 ? 4 : 8);
+
+  useEffect(() => {
+    setScale(size === 64 ? 3 : size === 32 ? 4 : 8);
+  }, [size]);
 
   useEffect(() => {
     if (!isPlaying) return;
@@ -102,7 +106,7 @@ export const AnimationPreview: React.FC<AnimationPreviewProps> = ({ frames, size
 
         {/* Zoom Selector */}
         <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded border border-slate-800">
-          {[4, 8, 12].map((s) => (
+          {(size === 64 ? [2, 3, 4, 6] : [4, 8, 12]).map((s) => (
             <button
               key={s}
               onClick={() => setScale(s)}

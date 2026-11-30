@@ -142,8 +142,8 @@ export const App: React.FC = () => {
     handleUpdateFrame(toIdx, copied);
   };
 
-  // Canvas Size Rescaling / Conversion Handler (8x8 <-> 16x16 <-> 32x32)
-  const handleResizeCanvas = (newSize: 8 | 16 | 32) => {
+  // Canvas Size Rescaling / Conversion Handler (8x8 <-> 16x16 <-> 32x32 <-> 64x64)
+  const handleResizeCanvas = (newSize: 8 | 16 | 32 | 64) => {
     if (!sprite || sprite.size === newSize) return;
     const oldSize = sprite.size;
 

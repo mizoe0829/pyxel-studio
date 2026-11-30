@@ -18,7 +18,7 @@ import { PaletteColor } from '../../types/pyxel';
 type Tool = 'pencil' | 'eraser' | 'bucket' | 'dropper';
 
 interface PixelCanvasProps {
-  size: number; // 8, 16, or 32
+  size: number; // 8, 16, 32, or 64
   frames: number[][][]; // [frameIdx][row][col]
   currentFrameIdx: number;
   selectedColorIndex: number;
@@ -29,7 +29,7 @@ interface PixelCanvasProps {
   onClearFrame: (frameIdx: number) => void;
   onDuplicateFrame: (fromIdx: number, toIdx: number) => void;
   onSaveToLibrary?: () => void;
-  onResizeCanvas?: (newSize: 8 | 16 | 32) => void;
+  onResizeCanvas?: (newSize: 8 | 16 | 32 | 64) => void;
   onNewBlankCanvas?: () => void;
 }
 
@@ -332,7 +332,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
         {/* Quick Size Switcher */}
         {onResizeCanvas && (
           <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
-            {([8, 16, 32] as const).map((s) => (
+            {([8, 16, 32, 64] as const).map((s) => (
               <button
                 key={s}
                 type="button"
