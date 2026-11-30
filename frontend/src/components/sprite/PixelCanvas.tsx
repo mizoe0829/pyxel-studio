@@ -10,12 +10,13 @@ import {
   Grid,
   Trash2,
   Copy,
-  FilePlus2
+  FilePlus2,
+  Replace
 } from 'lucide-react';
 import { PYXEL_PALETTE } from '../../utils/pyxelConstants';
 import { PaletteColor } from '../../types/pyxel';
 
-type Tool = 'pencil' | 'eraser' | 'bucket' | 'dropper';
+type Tool = 'pencil' | 'eraser' | 'bucket' | 'replace' | 'dropper';
 
 interface PixelCanvasProps {
   size: number; // 8, 16, 32, or 64
@@ -165,6 +166,21 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
     const newGrid = currentGrid.map(row => [...row]);
     const targetColor = tool === 'eraser' ? 0 : selectedColorIndex;
 
+    if (tool === 'replace') {
+      const origColor = currentGrid[r][c];
+      if (origColor === targetColor) return;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          if (newGrid[y][x] === origColor) {
+            newGrid[y][x] = targetColor;
+          }
+        }
+      }
+      pushHistory(newGrid);
+      onUpdateFrame(currentFrameIdx, newGrid);
+      return;
+    }
+
     if (tool === 'bucket') {
       const origColor = currentGrid[r][c];
       if (origColor === targetColor) return;
@@ -229,7 +245,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!isDrawing || tool === 'bucket' || tool === 'dropper') return;
+    if (!isDrawing || tool === 'bucket' || tool === 'replace' || tool === 'dropper') return;
     const coords = getCanvasCoords(e);
     if (coords) applyToolToCell(coords.row, coords.col);
   };
@@ -270,16 +286,25 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
             className={`p-1.5 rounded-md transition-all ${
               tool === 'bucket' ? 'bg-rose-500 text-white shadow' : 'text-slate-400 hover:text-white'
             }`}
-            title="Fill Bucket"
+            title="Fill Bucket (つなぎ塗りつぶし)"
           >
             <PaintBucket className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setTool('replace')}
+            className={`p-1.5 rounded-md transition-all ${
+              tool === 'replace' ? 'bg-rose-500 text-white shadow' : 'text-slate-400 hover:text-white'
+            }`}
+            title="Color Replace (画面内の同色を一括置換)"
+          >
+            <Replace className="w-4 h-4" />
           </button>
           <button
             onClick={() => setTool('dropper')}
             className={`p-1.5 rounded-md transition-all ${
               tool === 'dropper' ? 'bg-rose-500 text-white shadow' : 'text-slate-400 hover:text-white'
             }`}
-            title="Eyedropper Color Picker"
+            title="Eyedropper Color Picker (スポイト)"
           >
             <Pipette className="w-4 h-4" />
           </button>
