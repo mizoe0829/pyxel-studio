@@ -216,15 +216,27 @@ Return a JSON object containing keys: 'name', 'archetype', and 'grid' (array of 
                     if "3.8" in target_model:
                         gen_config["thinking_config"] = {"thinking_budget": 0}
 
-                    res = client.models.generate_content(
-                        model=target_model,
-                        contents=user_prompt,
-                        config=gen_config
-                    )
-                    if res.text:
+                    # Wrap generation in a future with a strict 30s timeout to prevent 504 Gateway Timeouts
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                        future = executor.submit(
+                            client.models.generate_content,
+                            model=target_model,
+                            contents=user_prompt,
+                            config=gen_config
+                        )
+                        # Wait max 28 seconds for 3.8, max 15 seconds for flash-lite
+                        call_timeout = 28.0 if "3.8" in target_model else 15.0
+                        res = future.result(timeout=call_timeout)
+
+                    if res and res.text:
                         used_model_name = target_model
                         logger.info(f"Generated pixel art successfully using model: {target_model}")
                         return res
+                except concurrent.futures.TimeoutError:
+                    last_status_msg = f"{target_model} の応答が遅延したため、高速AIにフォールバックしました。"
+                    print(f"\n[PYXEL-CONSOLE] ⚠️ 【タイムアウト検知】{target_model} の応答が28秒を超えたためフォールバックします。\n", flush=True)
+                    logger.warning(f"Model {target_model} timed out after 28s, switching to fallback...")
+                    break
                 except Exception as ex:
                     err_str = str(ex)
                     if "503" in err_str and attempt == 0:
