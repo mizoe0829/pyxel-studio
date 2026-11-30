@@ -7,6 +7,8 @@ services:
     ports:
       - "8000:8000"
     volumes:
+      # アプリコードをホスト側とマウントして即時反映
+      - ./backend/app:/app/app
       # 保管庫（Library）のデータをホスト側に永続化
       - ./backend/data:/app/data
     environment:
