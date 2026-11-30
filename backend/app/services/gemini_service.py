@@ -287,11 +287,12 @@ Return a JSON object containing keys: 'name', 'archetype', and 'grid' (array of 
             # Try up to 2 times for 503 high-demand temporary spikes
             for attempt in range(2):
                 try:
+                    max_toks = 8192 if size >= 64 else (2800 if size >= 32 else 700)
                     gen_config: Dict[str, Any] = {
                         "system_instruction": system_instruction,
                         "response_mime_type": "application/json",
                         "temperature": 0.35,
-                        "max_output_tokens": 2800 if size >= 32 else 700,
+                        "max_output_tokens": max_toks,
                     }
                     if "3.8" in target_model:
                         gen_config["thinking_config"] = {"thinking_budget": 0}
@@ -303,8 +304,8 @@ Return a JSON object containing keys: 'name', 'archetype', and 'grid' (array of 
                         contents=user_prompt,
                         config=gen_config
                     )
-                    # Wait max 25 seconds for full models, max 10 seconds for flash-lite
-                    call_timeout = 10.0 if "lite" in target_model else 25.0
+                    # Wait max 45 seconds for full models, max 25 seconds for flash-lite in 64x64
+                    call_timeout = 25.0 if "lite" in target_model else 45.0
                     res = future.result(timeout=call_timeout)
 
                     if res and res.text:
