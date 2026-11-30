@@ -191,7 +191,7 @@ Return a JSON object containing keys: 'name', 'archetype', and 'grid' (array of 
 
     # Candidates prioritized for 3.8 Masterpiece
     if model_mode == "masterpiece":
-        candidates = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+        candidates = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
     else:
         # Fast mode
         candidates = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
