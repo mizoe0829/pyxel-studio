@@ -211,7 +211,7 @@ Return a JSON object containing keys: 'name', 'archetype', and 'grid' (array of 
                         "system_instruction": system_instruction,
                         "response_mime_type": "application/json",
                         "temperature": 0.35,
-                        "max_output_tokens": 650,
+                        "max_output_tokens": 2800 if size >= 32 else 700,
                     }
                     if "3.8" in target_model:
                         gen_config["thinking_config"] = {"thinking_budget": 0}

@@ -1,18 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Play, Pause, FastForward } from 'lucide-react';
 import { PYXEL_PALETTE } from '../../utils/pyxelConstants';
+import { PaletteColor } from '../../types/pyxel';
 
 interface AnimationPreviewProps {
   frames: number[][][];
   size: number;
+  palette?: PaletteColor[];
 }
 
-export const AnimationPreview: React.FC<AnimationPreviewProps> = ({ frames, size }) => {
+export const AnimationPreview: React.FC<AnimationPreviewProps> = ({ frames, size, palette = PYXEL_PALETTE }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [currentFrame, setCurrentFrame] = useState<number>(0);
   const [fps, setFps] = useState<number>(8);
-  const [scale, setScale] = useState<number>(8);
+  const [scale, setScale] = useState<number>(size === 32 ? 4 : 8);
 
   useEffect(() => {
     if (!isPlaying) return;
@@ -39,12 +41,12 @@ export const AnimationPreview: React.FC<AnimationPreviewProps> = ({ frames, size
       for (let c = 0; c < size; c++) {
         const colorIdx = frameData[r]?.[c] ?? 0;
         if (colorIdx !== 0) {
-          ctx.fillStyle = PYXEL_PALETTE[colorIdx].hex;
+          ctx.fillStyle = palette[colorIdx]?.hex || '#ffffff';
           ctx.fillRect(c * scale, r * scale, scale, scale);
         }
       }
     }
-  }, [currentFrame, frames, size, scale]);
+  }, [currentFrame, frames, size, scale, palette]);
 
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-xl flex flex-col items-center">

@@ -12,20 +12,23 @@ import {
   Copy
 } from 'lucide-react';
 import { PYXEL_PALETTE } from '../../utils/pyxelConstants';
+import { PaletteColor } from '../../types/pyxel';
 
 type Tool = 'pencil' | 'eraser' | 'bucket' | 'dropper';
 
 interface PixelCanvasProps {
-  size: number; // 8 or 16
+  size: number; // 8, 16, or 32
   frames: number[][][]; // [frameIdx][row][col]
   currentFrameIdx: number;
   selectedColorIndex: number;
+  palette?: PaletteColor[];
   onUpdateFrame: (frameIdx: number, newGrid: number[][]) => void;
   onSelectColor: (index: number) => void;
   onChangeFrameIdx: (idx: number) => void;
   onClearFrame: (frameIdx: number) => void;
   onDuplicateFrame: (fromIdx: number, toIdx: number) => void;
   onSaveToLibrary?: () => void;
+  onResizeCanvas?: (newSize: 8 | 16 | 32) => void;
 }
 
 export const PixelCanvas: React.FC<PixelCanvasProps> = ({
@@ -33,12 +36,14 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
   frames,
   currentFrameIdx,
   selectedColorIndex,
+  palette = PYXEL_PALETTE,
   onUpdateFrame,
   onSelectColor,
   onChangeFrameIdx,
   onClearFrame,
   onDuplicateFrame,
   onSaveToLibrary,
+  onResizeCanvas,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [tool, setTool] = useState<Tool>('pencil');
@@ -110,7 +115,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
           ctx.fillRect(c * cellWidth, r * cellHeight, checkSize, checkSize);
           ctx.fillRect(c * cellWidth + checkSize, r * cellHeight + checkSize, checkSize, checkSize);
         } else {
-          ctx.fillStyle = PYXEL_PALETTE[colorIdx].hex;
+          ctx.fillStyle = palette[colorIdx]?.hex || '#ffffff';
           ctx.fillRect(c * cellWidth, r * cellHeight, cellWidth, cellHeight);
         }
       }
@@ -141,7 +146,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
       }
       ctx.stroke();
     }
-  }, [currentGrid, size, symmetry, showGrid]);
+  }, [currentGrid, size, symmetry, showGrid, palette]);
 
   // Handle cell click / drag
   const applyToolToCell = useCallback((r: number, c: number) => {
@@ -320,6 +325,27 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
             <Redo2 className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Quick Size Switcher */}
+        {onResizeCanvas && (
+          <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+            {([8, 16, 32] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => onResizeCanvas(s)}
+                className={`px-2 py-0.5 rounded text-[11px] font-mono transition-all ${
+                  size === s
+                    ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white font-bold shadow-sm'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+                title={`Switch canvas to ${s}x${s}`}
+              >
+                {s}x{s}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Main Canvas */}

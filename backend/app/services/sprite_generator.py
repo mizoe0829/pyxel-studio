@@ -91,7 +91,19 @@ def generate_base_grid(size: int, archetype: str, theme_colors: List[int], densi
     accent_c = theme_colors[-1]
     shadow_c = theme_colors[1] if len(theme_colors) > 1 else 1
 
-    if size == 16:
+    if size >= 32:
+        # Hi-Bit Super Resolution: Generate 16x16 masterpiece base and upscale to 32x32+ grid
+        base_16 = generate_base_grid(16, archetype, theme_colors, density, symmetry, rng, prompt)
+        factor = size // 16
+        for r in range(16):
+            for c in range(16):
+                val = base_16[r][c]
+                for dr in range(factor):
+                    for dc in range(factor):
+                        grid[r * factor + dr][c * factor + dc] = val
+        return grid
+
+    elif size == 16:
         if archetype == "character":
             if subtype == "knight":
                 # Check if prompt specifies flaming weapon or sword

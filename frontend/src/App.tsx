@@ -10,11 +10,15 @@ import { ExportModal } from './components/export/ExportModal';
 import { LibraryView } from './components/library/LibraryView';
 import { SpriteData, SoundData, SpriteGenerateRequest } from './types/pyxel';
 import { generateSprite, generateSound, saveSpriteToLibrary, saveSoundToLibrary } from './services/api';
-import { createInitialFrames } from './utils/pyxelConstants';
+import { createInitialFrames, PALETTE_PRESETS, PYXEL_PALETTE } from './utils/pyxelConstants';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'sprite' | 'sound' | 'library' | 'export'>('sprite');
   const [isExportModalOpen, setIsExportModalOpen] = useState<boolean>(false);
+
+  // Palette State
+  const [paletteId, setPaletteId] = useState<string>('pyxel');
+  const currentPalette = PALETTE_PRESETS.find(p => p.id === paletteId)?.colors || PYXEL_PALETTE;
 
   // Sprite State
   const [sprite, setSprite] = useState<SpriteData | null>(null);
@@ -118,6 +122,49 @@ export const App: React.FC = () => {
     handleUpdateFrame(toIdx, copied);
   };
 
+  // Canvas Size Rescaling / Conversion Handler (8x8 <-> 16x16 <-> 32x32)
+  const handleResizeCanvas = (newSize: 8 | 16 | 32) => {
+    if (!sprite || sprite.size === newSize) return;
+    const oldSize = sprite.size;
+
+    const resizedFrames = sprite.frames.map((frame) => {
+      const newGrid = Array(newSize).fill(0).map(() => Array(newSize).fill(0));
+      if (newSize > oldSize) {
+        // Upscale with pixel-perfect repetition
+        const factor = Math.round(newSize / oldSize);
+        for (let r = 0; r < oldSize; r++) {
+          for (let c = 0; c < oldSize; c++) {
+            const val = frame[r]?.[c] ?? 0;
+            for (let dr = 0; dr < factor; dr++) {
+              for (let dc = 0; dc < factor; dc++) {
+                if (r * factor + dr < newSize && c * factor + dc < newSize) {
+                  newGrid[r * factor + dr][c * factor + dc] = val;
+                }
+              }
+            }
+          }
+        }
+      } else {
+        // Downscale with nearest center sampling
+        const factor = oldSize / newSize;
+        for (let r = 0; r < newSize; r++) {
+          for (let c = 0; c < newSize; c++) {
+            newGrid[r][c] = frame[Math.floor(r * factor)]?.[Math.floor(c * factor)] ?? 0;
+          }
+        }
+      }
+      return newGrid;
+    });
+
+    setSprite({
+      ...sprite,
+      size: newSize,
+      width: newSize,
+      height: newSize,
+      frames: resizedFrames,
+    });
+  };
+
   return (
     <div className="min-h-screen bg-slate-950 flex flex-col font-sans">
       {/* Top Navbar */}
@@ -149,6 +196,9 @@ export const App: React.FC = () => {
               <PaletteBar
                 selectedColorIndex={selectedColorIndex}
                 onSelectColor={setSelectedColorIndex}
+                paletteId={paletteId}
+                onChangePalette={setPaletteId}
+                currentPalette={currentPalette}
               />
               {sprite.engine && (
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-900 border border-slate-800 rounded-lg text-xs font-mono">
@@ -184,6 +234,7 @@ export const App: React.FC = () => {
                   frames={sprite.frames}
                   currentFrameIdx={currentFrameIdx}
                   selectedColorIndex={selectedColorIndex}
+                  palette={currentPalette}
                   onUpdateFrame={handleUpdateFrame}
                   onSelectColor={setSelectedColorIndex}
                   onChangeFrameIdx={setCurrentFrameIdx}
@@ -192,6 +243,7 @@ export const App: React.FC = () => {
                   onSaveToLibrary={() => {
                     if (sprite) saveSpriteToLibrary(sprite);
                   }}
+                  onResizeCanvas={handleResizeCanvas}
                 />
               </div>
 
@@ -200,6 +252,7 @@ export const App: React.FC = () => {
                 <AnimationPreview
                   frames={sprite.frames}
                   size={sprite.size}
+                  palette={currentPalette}
                 />
               </div>
             </div>

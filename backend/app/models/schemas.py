@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 
 class SpriteGenerateRequest(BaseModel):
     prompt: Optional[str] = Field(None, description="Natural language prompt steering (e.g. '炎のモンスター', '青いスライム')")
-    size: int = Field(16, ge=8, le=32, description="Sprite size (8 or 16)")
+    size: int = Field(16, ge=8, le=64, description="Sprite size (8, 16, or 32)")
     archetype: str = Field("character", description="Archetype: character, monster, item, tile")
     theme: str = Field("default", description="Color theme: default, fire, water, forest, dark, gold, cyber")
     symmetry: float = Field(0.9, ge=0.0, le=1.0, description="Symmetry ratio (1.0 = perfectly symmetric)")

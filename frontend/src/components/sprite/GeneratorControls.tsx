@@ -62,7 +62,7 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
 }) => {
   const [archetype, setArchetype] = useState<SpriteArchetype>('character');
   const [theme, setTheme] = useState<SpriteTheme>('classic');
-  const [size, setSize] = useState<8 | 16>(16);
+  const [size, setSize] = useState<8 | 16 | 32>(16);
   const [prompt, setPrompt] = useState<string>('');
   const [generationMode, setGenerationMode] = useState<'masterpiece' | 'fast' | 'offline'>('masterpiece');
   const [symmetry, setSymmetry] = useState<boolean>(true);
@@ -277,24 +277,36 @@ export const GeneratorControls: React.FC<GeneratorControlsProps> = ({
         <div className="grid grid-cols-2 gap-3 pt-1">
           <div>
             <label className="block text-xs font-semibold text-slate-400 mb-1">Canvas Size</label>
-            <div className="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-lg border border-slate-800">
+            <div className="grid grid-cols-3 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
               <button
                 type="button"
                 onClick={() => setSize(8)}
-                className={`py-1 text-xs font-mono font-medium rounded ${
-                  size === 8 ? 'bg-rose-500 text-white' : 'text-slate-400 hover:text-white'
+                className={`py-1 text-[11px] font-mono font-medium rounded transition-colors ${
+                  size === 8 ? 'bg-rose-500 text-white font-bold' : 'text-slate-400 hover:text-white'
                 }`}
+                title="8x8 Tiny Icon (Pico-8 / Retro)"
               >
-                8x8 px
+                8x8
               </button>
               <button
                 type="button"
                 onClick={() => setSize(16)}
-                className={`py-1 text-xs font-mono font-medium rounded ${
-                  size === 16 ? 'bg-rose-500 text-white' : 'text-slate-400 hover:text-white'
+                className={`py-1 text-[11px] font-mono font-medium rounded transition-colors ${
+                  size === 16 ? 'bg-rose-500 text-white font-bold' : 'text-slate-400 hover:text-white'
                 }`}
+                title="16x16 Classic Pyxel"
               >
-                16x16 px
+                16x16
+              </button>
+              <button
+                type="button"
+                onClick={() => setSize(32)}
+                className={`py-1 text-[11px] font-mono font-medium rounded transition-colors ${
+                  size === 32 ? 'bg-rose-500 text-white font-bold' : 'text-slate-400 hover:text-white'
+                }`}
+                title="32x32 Hi-Bit (SFC / GBA / Modern Pixel)"
+              >
+                32x32
               </button>
             </div>
           </div>
