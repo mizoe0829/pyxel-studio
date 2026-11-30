@@ -82,8 +82,33 @@ FEW_SHOT_GORILLA_PORTRAIT_EXAMPLE = {
 }
 
 def select_exemplar(prompt: str, archetype: str, size: int) -> tuple[str, dict]:
-    """Dynamically select the most relevant high-level exemplar to feed the model"""
+    """Dynamically select the most relevant high-level exemplar, prioritizing live library sprites (self-learning)"""
     p = prompt.lower()
+    # 1. Try loading matching sprite from library.json for dynamic self-learning
+    try:
+        import os
+        lib_path = "/app/data/library.json"
+        if os.path.exists(lib_path):
+            with open(lib_path, "r", encoding="utf-8") as f:
+                lib = json.load(f)
+            sprites = lib.get("sprites", [])
+            for sp in sprites:
+                sp_name = sp.get("name", "").lower()
+                sp_id = sp.get("id", "").lower()
+                if any(w in p for w in ["gorilla", "ゴリラ"]):
+                    if "gorilla" in sp_id or "ゴリラ" in sp_name:
+                        frames = sp.get("frames", [])
+                        if frames and len(frames[0]) == size:
+                            hex_rows = ["".join(f"{c:x}" for c in row) for row in frames[0][:size]]
+                            return (sp.get("name"), {
+                                "name": sp.get("name"),
+                                "archetype": sp.get("archetype", "character"),
+                                "grid": hex_rows
+                            })
+    except Exception as e:
+        logger.warning(f"Failed to load dynamic exemplar from library: {e}")
+
+    # 2. Static fallbacks
     if any(w in p for w in ["gorilla", "ゴリラ", "glasses", "眼鏡", "メガネ", "smoke", "煙草", "タバコ", "detective", "探偵", "intel", "インテリ", "portrait", "face", "顔"]):
         return ("hardboiled intelligent silverback gorilla wearing glasses and smoking a cigarette in suit", FEW_SHOT_GORILLA_PORTRAIT_EXAMPLE)
     return ("flame sword knight with silver armor and glowing visor", FEW_SHOT_MASTERPIECE_EXAMPLE)
