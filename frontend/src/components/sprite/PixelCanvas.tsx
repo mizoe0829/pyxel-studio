@@ -9,7 +9,8 @@ import {
   Columns,
   Grid,
   Trash2,
-  Copy
+  Copy,
+  FilePlus2
 } from 'lucide-react';
 import { PYXEL_PALETTE } from '../../utils/pyxelConstants';
 import { PaletteColor } from '../../types/pyxel';
@@ -29,6 +30,7 @@ interface PixelCanvasProps {
   onDuplicateFrame: (fromIdx: number, toIdx: number) => void;
   onSaveToLibrary?: () => void;
   onResizeCanvas?: (newSize: 8 | 16 | 32) => void;
+  onNewBlankCanvas?: () => void;
 }
 
 export const PixelCanvas: React.FC<PixelCanvasProps> = ({
@@ -44,6 +46,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
   onDuplicateFrame,
   onSaveToLibrary,
   onResizeCanvas,
+  onNewBlankCanvas,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [tool, setTool] = useState<Tool>('pencil');
@@ -345,6 +348,19 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
               </button>
             ))}
           </div>
+        )}
+
+        {/* New Blank Canvas Button */}
+        {onNewBlankCanvas && (
+          <button
+            type="button"
+            onClick={onNewBlankCanvas}
+            className="flex items-center gap-1.5 px-2.5 py-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 hover:text-white rounded-lg text-xs font-semibold border border-rose-500/30 transition-all shadow-sm"
+            title="キャンバスを全消去して白紙から自分で描く"
+          >
+            <FilePlus2 className="w-3.5 h-3.5 text-rose-400" />
+            <span>白紙から描く</span>
+          </button>
         )}
       </div>
 

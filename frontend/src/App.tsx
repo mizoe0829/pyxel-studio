@@ -116,6 +116,26 @@ export const App: React.FC = () => {
     handleUpdateFrame(frameIdx, blank);
   };
 
+  // Reset entire canvas to clean slate for hand-drawing
+  const handleNewBlankCanvas = () => {
+    if (!sprite) return;
+    if (!confirm('キャンバスをクリアして、白紙から自分で描き始めますか？')) return;
+    const blankFrames = [
+      Array(sprite.size).fill(0).map(() => Array(sprite.size).fill(0)),
+      Array(sprite.size).fill(0).map(() => Array(sprite.size).fill(0)),
+      Array(sprite.size).fill(0).map(() => Array(sprite.size).fill(0)),
+      Array(sprite.size).fill(0).map(() => Array(sprite.size).fill(0)),
+    ];
+    setSprite({
+      ...sprite,
+      name: 'my_pixel_art',
+      engine: '手描き (Handcrafted)',
+      frames: blankFrames,
+      message: undefined,
+    });
+    setCurrentFrameIdx(0);
+  };
+
   const handleDuplicateFrame = (fromIdx: number, toIdx: number) => {
     if (!sprite) return;
     const copied = JSON.parse(JSON.stringify(sprite.frames[fromIdx]));
@@ -244,6 +264,7 @@ export const App: React.FC = () => {
                     if (sprite) saveSpriteToLibrary(sprite);
                   }}
                   onResizeCanvas={handleResizeCanvas}
+                  onNewBlankCanvas={handleNewBlankCanvas}
                 />
               </div>
 
