@@ -10,13 +10,9 @@ logger = logging.getLogger(__name__)
 
 _client = None
 _pixel_art_cache: Dict[str, List[List[int]]] = {}
+_executor = concurrent.futures.ThreadPoolExecutor(max_workers=4)
 
 # Exemplary Masterpiece 16x16 Pixel Art (Flaming Sword Silver Knight)
-# Demonstrates top-tier Pyxel palette usage:
-# 1. Specular highlights ('7' White) & metal shadows ('6', '5', '1') on silver armor
-# 2. Glowing Cyan visor ('c') contrasting with dark helmet frame
-# 3. Glorious flame greatsword with color gradient ('8' Red, '9' Orange, 'a' Yellow, '7' White)
-# 4. Grounded stable pose with shadow at feet ('1' Dark Navy)
 FEW_SHOT_MASTERPIECE_EXAMPLE = {
     "name": "flame_sword_knight",
     "archetype": "character",
@@ -39,6 +35,58 @@ FEW_SHOT_MASTERPIECE_EXAMPLE = {
         "0001110111000000"
     ]
 }
+
+# Exemplary Masterpiece 32x32 Pixel Art (Intelligent Hardboiled Gorilla with Glasses & Cigarette)
+# Demonstrates 32x32 headshot portrait mastery:
+# 1. Sagittal crest & textured fur with dark gray ('5') and brown ('4')
+# 2. Golden square eyeglasses ('a') with white specular lens highlights ('7') and dark pupils ('1')
+# 3. Broad nostrils ('1') and smoking cigarette ('7' roll, '9'/'8' glowing red tip, drifting smoke '6'/'7')
+# 4. Tailored hardboiled detective suit ('1' Navy), crisp collar ('7' White), and crimson tie ('8' Red)
+FEW_SHOT_GORILLA_PORTRAIT_EXAMPLE = {
+    "name": "intelligent_hardboiled_gorilla",
+    "archetype": "character",
+    "grid": [
+        "00000000000000000000000000000000",
+        "00000000000000000000000000000000",
+        "00000000004554554554550000000000",
+        "00000000545545545545545500000000",
+        "00000055455455455455455455000000",
+        "00004554554554554554554554550000",
+        "00545545545545545545545545545500",
+        "00000454545454555454545455400000",
+        "00000454545454555454545455400000",
+        "00000454545454555454545455400000",
+        "00000454545454555454545455400000",
+        "00000454545454555454545455400000",
+        "00000000aaaaaaa00aaaaaaa00000000",
+        "00000000a70000aaaa70000a00000000",
+        "00000000a07011a00a07011a00000000",
+        "00000000a00000a00a00000a00000000",
+        "00000000aaaaaaa00aaaaaaa00000000",
+        "00000000444444444444444400000000",
+        "00000000444444444444444400000000",
+        "00000000444411444411444400007000",
+        "00000000555555555555555500006000",
+        "00000000555555555555555500070000",
+        "00000005444444444444444450060000",
+        "00000005444111111111744450600000",
+        "00000005444444444444477798000000",
+        "00000005444444444444444450000000",
+        "00000005444444444444444450000000",
+        "00011111111117111171111111111000",
+        "00011111111111788711111111111000",
+        "00011111111111188111111111111000",
+        "00011111111111188111111111111000",
+        "00011111111111188111111111111000"
+    ]
+}
+
+def select_exemplar(prompt: str, archetype: str, size: int) -> tuple[str, dict]:
+    """Dynamically select the most relevant high-level exemplar to feed the model"""
+    p = prompt.lower()
+    if any(w in p for w in ["gorilla", "ゴリラ", "glasses", "眼鏡", "メガネ", "smoke", "煙草", "タバコ", "detective", "探偵", "intel", "インテリ", "portrait", "face", "顔"]):
+        return ("hardboiled intelligent silverback gorilla wearing glasses and smoking a cigarette in suit", FEW_SHOT_GORILLA_PORTRAIT_EXAMPLE)
+    return ("flame sword knight with silver armor and glowing visor", FEW_SHOT_MASTERPIECE_EXAMPLE)
 
 def parse_gemini_grid(data: Dict[str, Any], size: int = 16) -> Optional[List[List[int]]]:
     """Robust parser for Gemini JSON output handling string rows, nested lists, and custom legends"""
@@ -138,6 +186,8 @@ def generate_pixel_art_with_gemini(
     if not client:
         return None
 
+    exemplar_input, exemplar_data = select_exemplar(prompt, archetype, size)
+
     system_instruction = f"""You are a legendary 16-color pixel artist who created graphics for classic 16-bit retro games (Chrono Trigger, Minish Cap, Celeste, Shovel Knight, Mother 3) and Kitao's Pyxel engine.
 
 You will produce an authentic, elite-quality {size}x{size} pixel art sprite as a grid of 16-color indices in hexadecimal ('0' to 'f').
@@ -177,11 +227,16 @@ PRO PIXEL ART DESIGN PRINCIPLES:
    - For potions/elixirs, render rounded glass flask highlights ('7', '6') with vibrant liquid and rising bubbles.
    - For gold artifacts (keys, chests, coins, crowns, rings), use rich golden luster ('a' Yellow, '9' Orange, '7' White shine).
    - Keep background fully clean and transparent ('0').
+6. HEADSHOT PORTRAITS & PROPS (GORILLA, DETECTIVE, GLASSES, CIGARETTE):
+   - For face/head portraits, fill the canvas with the character's head and upper torso (no tiny stick legs or detached limbs).
+   - Eyeglasses: Render distinct frames with Gold ('a') or White ('7'), and specular reflections in lenses ('7').
+   - Cigarette: Extend 3-4 white pixels ('7') diagonally down from mouth corner, tip with glowing orange/red ('9', '8'), and draw subtle drifting smoke ('6', '7').
+   - Gorilla Anatomy: Broad sagittal crest (tall brow/skull), wide dark nostrils ('1'), thick jaw.
 
-EXEMPLARY MASTERPIECE 16x16 EXAMPLE:
-Input: 'flame sword knight with silver armor and glowing visor'
+EXEMPLARY MASTERPIECE EXAMPLE:
+Input: '{exemplar_input}'
 Output:
-{json.dumps(FEW_SHOT_MASTERPIECE_EXAMPLE, indent=2)}
+{json.dumps(exemplar_data, indent=2)}
 
 OUTPUT FORMAT:
 Return a JSON object containing keys: 'name', 'archetype', and 'grid' (array of exactly {size} strings, each string containing exactly {size} hex characters '0'-'f').
@@ -216,26 +271,28 @@ Return a JSON object containing keys: 'name', 'archetype', and 'grid' (array of 
                     if "3.8" in target_model:
                         gen_config["thinking_config"] = {"thinking_budget": 0}
 
-                    # Wrap generation in a future with a strict 30s timeout to prevent 504 Gateway Timeouts
-                    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                        future = executor.submit(
-                            client.models.generate_content,
-                            model=target_model,
-                            contents=user_prompt,
-                            config=gen_config
-                        )
-                        # Wait max 28 seconds for 3.8, max 15 seconds for flash-lite
-                        call_timeout = 28.0 if "3.8" in target_model else 15.0
-                        res = future.result(timeout=call_timeout)
+                    # Use module-level executor to avoid blocking on context exit
+                    future = _executor.submit(
+                        client.models.generate_content,
+                        model=target_model,
+                        contents=user_prompt,
+                        config=gen_config
+                    )
+                    # Wait max 25 seconds for full models, max 10 seconds for flash-lite
+                    call_timeout = 10.0 if "lite" in target_model else 25.0
+                    res = future.result(timeout=call_timeout)
 
                     if res and res.text:
                         used_model_name = target_model
+                        if target_model != candidates[0]:
+                            last_status_msg = f"Gemini 3.8の上限/混雑に伴い、高性能AI（{target_model}）の神作画で生成しました！"
+                        else:
+                            last_status_msg = None
                         logger.info(f"Generated pixel art successfully using model: {target_model}")
                         return res
                 except concurrent.futures.TimeoutError:
-                    last_status_msg = f"{target_model} の応答が遅延したため、高速AIにフォールバックしました。"
-                    print(f"\n[PYXEL-CONSOLE] ⚠️ 【タイムアウト検知】{target_model} の応答が28秒を超えたためフォールバックします。\n", flush=True)
-                    logger.warning(f"Model {target_model} timed out after 28s, switching to fallback...")
+                    print(f"\n[PYXEL-CONSOLE] ⚠️ 【タイムアウト検知】{target_model} の応答が遅延したため次候補モデルへ移行します。\n", flush=True)
+                    logger.warning(f"Model {target_model} timed out, switching to next candidate...")
                     break
                 except Exception as ex:
                     err_str = str(ex)
@@ -245,19 +302,16 @@ Return a JSON object containing keys: 'name', 'archetype', and 'grid' (array of 
                         time.sleep(1.5)
                         continue
                     elif "503" in err_str:
-                        last_status_msg = "Gemini 3.8 が一時混雑（503）中のため、高速AIで神作画を生成しました。"
-                        print(f"\n=======================================================\n[PYXEL-CONSOLE] ⚠️ 【503 一時混雑】\n{target_model} が混雑中のため、高速AI（Few-shot神画質）にフォールバックしました。\n=======================================================\n", flush=True)
-                        logger.warning(f"Model {target_model} 503 spike, switching to fast fallback...")
+                        print(f"\n[PYXEL-CONSOLE] ⚠️ 【503 混雑】{target_model} 混雑のため次候補モデルへ移行します。\n", flush=True)
+                        logger.warning(f"Model {target_model} 503 spike, switching to fallback...")
                         break
                     elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                        last_status_msg = "Gemini 3.8 の無料枠上限（1日20回）に達したため、高速AIで生成しました。"
-                        print(f"\n=======================================================\n[PYXEL-CONSOLE] ⚠️ 【429 クォータ上限到達】\n{target_model} の無料枠（1日20回）に達しました。高速AIにフォールバックしました。\n時間を置いて再試行するか、高速AIモードをご利用ください。\n=======================================================\n", flush=True)
-                        logger.warning(f"Model {target_model} quota exhausted (429), switching to fast fallback...")
+                        print(f"\n[PYXEL-CONSOLE] ⚠️ 【429 クォータ】{target_model} の枠上限のため、次候補モデルへ移行します。\n", flush=True)
+                        logger.warning(f"Model {target_model} quota exhausted (429), switching to next model...")
                         break
                     elif "timeout" in err_str.lower():
-                        last_status_msg = "Gemini 3.8 の応答がタイムアウトしたため、高速AIで生成しました。"
-                        print(f"\n=======================================================\n[PYXEL-CONSOLE] ⚠️ 【タイムアウト発生】\n{target_model} の通信がタイムアウトしました。高速AIにフォールバックしました。\n=======================================================\n", flush=True)
-                        logger.warning(f"Model {target_model} timed out, switching to fast fallback...")
+                        print(f"\n[PYXEL-CONSOLE] ⚠️ 【タイムアウト】{target_model} の通信遅延のため次候補モデルへ移行します。\n", flush=True)
+                        logger.warning(f"Model {target_model} timed out, switching to fallback...")
                         break
                     else:
                         print(f"[PYXEL-CONSOLE] ⚠️ 【APIエラー】{target_model}: {ex}", flush=True)
