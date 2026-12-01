@@ -49,6 +49,7 @@ class ExportPngRequest(BaseModel):
     transparent_bg: bool = Field(True, description="Whether color 0 is transparent")
     frame_index: Optional[int] = Field(None, description="Specific frame index for single avatar, or None for all frames")
     bg_color: Optional[str] = Field(None, description="Optional solid hex background (e.g. '#0f172a') when transparent_bg is false")
+    fps: int = Field(8, ge=1, le=30, description="Frames per second for animated GIF export")
 
 class ExportWavRequest(BaseModel):
     sound: SoundData

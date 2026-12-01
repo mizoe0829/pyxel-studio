@@ -130,16 +130,20 @@ export async function downloadPng(sprite: SpriteData, scale: number = 4, transpa
   });
   if (!res.ok) throw new Error('Failed to export PNG');
   const blob = await res.blob();
-  triggerBlobDownload(blob, `${sprite.name || 'sprite'}_x${scale}.png`);
+  triggerBlobDownload(blob, `${sanitizeFilename(sprite.name || 'sprite')}_sheet_x${scale}.png`);
 }
 
-export async function downloadAvatarPng(
+function sanitizeFilename(name: string): string {
+  return name.replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '') || 'asset';
+}
+
+export async function fetchAvatarPngBlob(
   sprite: SpriteData,
   scale: number = 32,
   transparent: boolean = true,
   frameIndex: number = 0,
   bgColor?: string
-) {
+): Promise<Blob> {
   const payload = {
     sprite: {
       name: sprite.name || 'avatar',
@@ -161,12 +165,28 @@ export async function downloadAvatarPng(
     body: JSON.stringify(payload)
   });
   if (!res.ok) throw new Error('Failed to export Avatar PNG');
-  const blob = await res.blob();
-  const pixelDimension = (sprite.size || sprite.width || 16) * scale;
-  triggerBlobDownload(blob, `${sprite.name || 'avatar'}_${pixelDimension}x${pixelDimension}.png`);
+  return res.blob();
 }
 
-export async function downloadGif(sprite: SpriteData, scale: number = 4, fps: number = 8) {
+export async function downloadAvatarPng(
+  sprite: SpriteData,
+  scale: number = 32,
+  transparent: boolean = true,
+  frameIndex: number = 0,
+  bgColor?: string
+) {
+  const blob = await fetchAvatarPngBlob(sprite, scale, transparent, frameIndex, bgColor);
+  const pixelDimension = (sprite.size || sprite.width || 16) * scale;
+  triggerBlobDownload(blob, `${sanitizeFilename(sprite.name || 'avatar')}_${pixelDimension}x${pixelDimension}.png`);
+}
+
+export async function downloadGif(
+  sprite: SpriteData,
+  scale: number = 4,
+  fps: number = 8,
+  transparent: boolean = true,
+  bgColor?: string
+) {
   const payload = {
     sprite: {
       name: sprite.name || 'sprite_0',
@@ -177,8 +197,10 @@ export async function downloadGif(sprite: SpriteData, scale: number = 4, fps: nu
       pyxel_image_code: sprite.code_snippet || sprite.pyxel_image_code || ''
     },
     scale: scale,
-    transparent_bg: false,
-    frame_index: null
+    transparent_bg: transparent,
+    frame_index: null,
+    bg_color: transparent ? null : (bgColor || '#0f172a'),
+    fps: fps
   };
 
   const res = await fetch(`${API_BASE}/export/gif`, {
@@ -188,7 +210,7 @@ export async function downloadGif(sprite: SpriteData, scale: number = 4, fps: nu
   });
   if (!res.ok) throw new Error('Failed to export GIF');
   const blob = await res.blob();
-  triggerBlobDownload(blob, `${sprite.name || 'sprite'}_anim.gif`);
+  triggerBlobDownload(blob, `${sanitizeFilename(sprite.name || 'sprite')}_${fps}fps.gif`);
 }
 
 export async function downloadWav(sound: SoundData) {

@@ -113,12 +113,14 @@ def api_export_png(req: ExportPngRequest):
 
 @app.post("/api/export/gif")
 def api_export_gif(req: ExportPngRequest):
-    """Exports looping animated GIF preview"""
+    """Exports looping animated GIF preview with accurate FPS and optional transparency"""
+    duration_ms = max(20, int(round(1000 / max(1, req.fps))))
     gif_bytes = generate_animated_gif(
         sprite=req.sprite,
         scale=req.scale,
-        transparent_bg=False,
-        frame_duration_ms=150
+        transparent_bg=req.transparent_bg,
+        frame_duration_ms=duration_ms,
+        bg_color=req.bg_color
     )
     return Response(
         content=gif_bytes,

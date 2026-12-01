@@ -140,38 +140,69 @@ def generate_png_spritesheet(
     img.save(out, format="PNG")
     return out.getvalue()
 
-def generate_animated_gif(sprite: SpriteData, scale: int = 8, transparent_bg: bool = False, frame_duration_ms: int = 150) -> bytes:
-    """Generates an animated GIF looping through all sprite frames"""
+def generate_animated_gif(
+    sprite: SpriteData,
+    scale: int = 8,
+    transparent_bg: bool = False,
+    frame_duration_ms: int = 125,
+    bg_color: Optional[str] = None
+) -> bytes:
+    """Generates an animated GIF looping through all sprite frames with true transparency support"""
     images = []
     custom_pal = getattr(sprite, "palette", None)
 
+    solid_bg = (15, 23, 42, 255)
+    if not transparent_bg and bg_color:
+        try:
+            hex_c = bg_color.lstrip("#")
+            if len(hex_c) == 6:
+                solid_bg = (int(hex_c[0:2], 16), int(hex_c[2:4], 16), int(hex_c[4:6], 16), 255)
+        except Exception:
+            solid_bg = (15, 23, 42, 255)
+
     for frame in sprite.frames:
-        frame_img = Image.new("RGBA", (sprite.width, sprite.height), (0, 0, 0, 0))
+        base_fill = (0, 0, 0, 0) if transparent_bg else solid_bg
+        frame_img = Image.new("RGBA", (sprite.width, sprite.height), base_fill)
         pixels = frame_img.load()
         for y, row in enumerate(frame):
             for x, col_idx in enumerate(row):
-                if transparent_bg and col_idx == 0:
-                    pixels[x, y] = (0, 0, 0, 0)
+                if col_idx == 0:
+                    pixels[x, y] = (0, 0, 0, 0) if transparent_bg else solid_bg
                 else:
                     r, g, b = _resolve_rgb(col_idx, custom_pal)
                     pixels[x, y] = (r, g, b, 255)
 
-        # Scale up
         upscaled = frame_img.resize((sprite.width * scale, sprite.height * scale), Image.NEAREST)
-        images.append(upscaled.convert("RGB"))
+
+        if transparent_bg:
+            # Convert RGBA -> Palette image with reserved index 255 for clean transparency
+            alpha = upscaled.getchannel("A")
+            rgb_img = upscaled.convert("RGB")
+            p_img = rgb_img.quantize(colors=255, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+            # Mark transparent pixels as palette index 255
+            mask = Image.eval(alpha, lambda a: 255 if a <= 128 else 0)
+            p_img.paste(255, mask)
+            p_img.info["transparency"] = 255
+            images.append(p_img)
+        else:
+            images.append(upscaled.convert("RGB").quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE))
 
     if not images:
         return b""
 
     out = io.BytesIO()
-    images[0].save(
-        out,
-        format="GIF",
-        save_all=True,
-        append_images=images[1:],
-        duration=frame_duration_ms,
-        loop=0
-    )
+    save_kwargs: Dict[str, Any] = {
+        "format": "GIF",
+        "save_all": True,
+        "append_images": images[1:],
+        "duration": frame_duration_ms,
+        "loop": 0,
+        "disposal": 2,
+    }
+    if transparent_bg:
+        save_kwargs["transparency"] = 255
+
+    images[0].save(out, **save_kwargs)
     return out.getvalue()
 
 def generate_python_runner_script(sprite: Optional[SpriteData], sound: Optional[SoundData]) -> str:

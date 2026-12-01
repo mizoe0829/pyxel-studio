@@ -22,7 +22,7 @@ import {
   fetchSavedSounds,
   deleteSoundFromLibrary,
   renameSoundInLibrary,
-  downloadPng,
+  downloadAvatarPng,
   downloadGif,
   downloadWav
 } from '../../services/api';
@@ -327,11 +327,26 @@ const SpriteCard: React.FC<{
 
         <div className="flex items-center gap-1">
           <button
-            onClick={() => downloadPng(sprite, 4, true)}
+            onClick={() => {
+              const s = sprite.size || 16;
+              const scale = Math.max(1, Math.round(512 / s));
+              downloadAvatarPng(sprite, scale, true, 0);
+            }}
             className="p-1.5 text-slate-400 hover:text-emerald-400 rounded hover:bg-slate-800 transition-colors"
-            title="PNGダウンロード"
+            title="1枚PNGダウンロード (512px 透過)"
           >
             <Download className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => {
+              const s = sprite.size || 16;
+              const scale = s >= 64 ? 4 : s >= 32 ? 6 : 8;
+              downloadGif(sprite, scale, 8, true);
+            }}
+            className="p-1.5 text-slate-400 hover:text-purple-400 rounded hover:bg-slate-800 transition-colors"
+            title="透過アニメーションGIFダウンロード"
+          >
+            <ImageIcon className="w-4 h-4" />
           </button>
           <button
             onClick={onDelete}
