@@ -26,10 +26,68 @@ def load_library() -> Dict[str, Any]:
     except Exception:
         return {"sprites": [], "sounds": []}
 
+def _format_compact_json(data: Dict[str, Any]) -> str:
+    """
+    Pretty-print library metadata while keeping pixel rows and palette entries compact
+    (1 line per pixel row / palette color). Reduces file size & line count by ~95%+.
+    """
+    lines: List[str] = ["{"]
+
+    def _dump_sprite(sp: Dict[str, Any], indent: str) -> str:
+        inner = indent + "  "
+        fields: List[str] = []
+        for k, v in sp.items():
+            key_json = json.dumps(k, ensure_ascii=False)
+            if k == "frames" and isinstance(v, list):
+                frame_blocks: List[str] = []
+                for frame in v:
+                    if isinstance(frame, list):
+                        row_lines = [
+                            inner + "    " + json.dumps(row, separators=(",", ":"), ensure_ascii=False)
+                            for row in frame
+                        ]
+                        frame_blocks.append(inner + "  [\n" + ",\n".join(row_lines) + "\n" + inner + "  ]")
+                    else:
+                        frame_blocks.append(inner + "  " + json.dumps(frame, separators=(",", ":"), ensure_ascii=False))
+                fields.append(f"{inner}{key_json}: [\n" + ",\n".join(frame_blocks) + f"\n{inner}]")
+            elif k == "palette" and isinstance(v, list):
+                pal_lines = [
+                    inner + "  " + json.dumps(c, separators=(",", ":"), ensure_ascii=False)
+                    for c in v
+                ]
+                fields.append(f"{inner}{key_json}: [\n" + ",\n".join(pal_lines) + f"\n{inner}]")
+            else:
+                fields.append(f"{inner}{key_json}: {json.dumps(v, ensure_ascii=False)}")
+        return f"{indent}{{\n" + ",\n".join(fields) + f"\n{indent}}}"
+
+    sprites = data.get("sprites", [])
+    sounds = data.get("sounds", [])
+
+    if sprites:
+        sp_blocks = [_dump_sprite(sp, "    ") for sp in sprites]
+        lines.append('  "sprites": [\n' + ",\n".join(sp_blocks) + "\n  ],")
+    else:
+        lines.append('  "sprites": [],')
+
+    if sounds:
+        snd_blocks = [
+            "    " + json.dumps(snd, separators=(",", ":"), ensure_ascii=False)
+            for snd in sounds
+        ]
+        lines.append('  "sounds": [\n' + ",\n".join(snd_blocks) + "\n  ]")
+    else:
+        lines.append('  "sounds": []')
+
+    lines.append("}\n")
+    return "\n".join(lines)
+
 def save_library(data: Dict[str, Any]):
     ensure_storage()
-    with open(LIBRARY_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    formatted = _format_compact_json(data)
+    tmp_path = LIBRARY_FILE + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        f.write(formatted)
+    os.replace(tmp_path, LIBRARY_FILE)
 
 # --- Sprites ---
 def get_saved_sprites() -> List[Dict[str, Any]]:
