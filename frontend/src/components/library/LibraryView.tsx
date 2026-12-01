@@ -237,18 +237,19 @@ const SpriteCard: React.FC<{
     if (!ctx) return;
 
     const size = sprite.size || (sprite.frames?.[0]?.length || 16);
-    const scale = 5;
+    const scale = size >= 64 ? 2 : size >= 32 ? 3 : 5;
     canvas.width = size * scale;
     canvas.height = size * scale;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+    const activePalette = sprite.palette && sprite.palette.length > 0 ? sprite.palette : PYXEL_PALETTE;
     const fData = sprite.frames?.[frameIdx] || [];
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
         const colIdx = fData[r]?.[c] ?? 0;
         if (colIdx !== 0) {
-          ctx.fillStyle = PYXEL_PALETTE[colIdx].hex;
+          ctx.fillStyle = activePalette[colIdx]?.hex || '#ffffff';
           ctx.fillRect(c * scale, r * scale, scale, scale);
         }
       }

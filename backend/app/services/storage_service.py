@@ -47,6 +47,7 @@ def save_sprite_to_library(sprite: Dict[str, Any]) -> Dict[str, Any]:
         "theme": sprite.get("theme", "classic"),
         "size": sprite.get("size", len(sprite.get("frames", [[]])[0])),
         "frames": sprite.get("frames", []),
+        "palette": sprite.get("palette"),
         "pyxel_image_code": sprite.get("pyxel_image_code", ""),
         "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
     }

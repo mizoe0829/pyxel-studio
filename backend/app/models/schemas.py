@@ -17,7 +17,8 @@ class SpriteData(BaseModel):
     name: str = "sprite_0"
     width: int = 16
     height: int = 16
-    frames: List[List[List[int]]] = Field(..., description="List of 2D grids (frame index -> row -> col color index 0-15)")
+    frames: List[List[List[int]]] = Field(..., description="List of 2D grids (frame index -> row -> col color index)")
+    palette: Optional[List[Dict[str, Any]]] = Field(None, description="Optional custom RGB palette list")
     pyxel_image_code: str = Field("", description="pyxel.image(0).set(...) Python code snippet")
     engine: Optional[str] = Field("gemini-3.8", description="Engine used to craft the sprite")
     message: Optional[str] = Field(None, description="Informational message or quota notice")

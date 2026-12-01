@@ -13,6 +13,8 @@ import { PaletteColor } from '../../types/pyxel';
 import { PYXEL_PALETTE } from '../../utils/pyxelConstants';
 import { TraceOverlayConfig } from './PixelCanvas';
 
+type ImportColorMode = 'auto16' | 'auto32' | 'fullrgb' | 'current';
+
 interface ImageImportModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -24,9 +26,15 @@ interface ImageImportModalProps {
     targetSize: 8 | 16 | 32 | 64,
     applyAllFrames: boolean,
     fileName: string,
-    alsoTrace?: TraceOverlayConfig | null
+    alsoTrace?: TraceOverlayConfig | null,
+    extractedPalette?: PaletteColor[] | null
   ) => void;
   onSetTraceOnly: (trace: TraceOverlayConfig, targetSize: 8 | 16 | 32 | 64) => void;
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const toHex = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
 }
 
 // Perceptual color distance (RGB weighted)
@@ -44,9 +52,9 @@ function findClosestPaletteIndex(
   palette: PaletteColor[],
   protectBlackOutline: boolean
 ): number {
-  let bestIdx = protectBlackOutline ? 1 : 0;
+  const startIdx = protectBlackOutline && palette.length > 1 ? 1 : 0;
+  let bestIdx = startIdx;
   let bestDist = Infinity;
-  const startIdx = protectBlackOutline ? 1 : 0;
 
   for (let i = startIdx; i < palette.length; i++) {
     const [pr, pg, pb] = palette[i].rgb;
@@ -57,6 +65,140 @@ function findClosestPaletteIndex(
     }
   }
   return bestIdx;
+}
+
+/**
+ * Extract optimal K colors using Farthest-Point Initialization + K-Means
+ * Preserves small vibrant accents (eyes, flames, highlights) cleanly.
+ */
+function extractOptimalPalette(
+  bufR: Float32Array,
+  bufG: Float32Array,
+  bufB: Float32Array,
+  isTransparent: Uint8Array,
+  maxColors: number // e.g., 15 or 31 (excluding index 0 transparent)
+): PaletteColor[] {
+  const samples: [number, number, number][] = [];
+  const seen = new Set<number>();
+
+  for (let i = 0; i < bufR.length; i++) {
+    if (isTransparent[i]) continue;
+    const r = Math.round(bufR[i]);
+    const g = Math.round(bufG[i]);
+    const b = Math.round(bufB[i]);
+    samples.push([r, g, b]);
+    // Track unique colors via quantized key
+    seen.add((r << 16) | (g << 8) | b);
+  }
+
+  const baseTransparent: PaletteColor = { index: 0, hex: '#000000', name: 'Transparent', rgb: [0, 0, 0] };
+  if (samples.length === 0) return [baseTransparent];
+
+  // If image already has <= maxColors unique colors, return them directly!
+  if (seen.size <= maxColors) {
+    const uniq: [number, number, number][] = [];
+    seen.forEach((key) => {
+      uniq.push([(key >> 16) & 255, (key >> 8) & 255, key & 255]);
+    });
+    uniq.sort((a, b) => (0.299 * a[0] + 0.587 * a[1] + 0.114 * a[2]) - (0.299 * b[0] + 0.587 * b[1] + 0.114 * b[2]));
+    return [
+      baseTransparent,
+      ...uniq.map((rgb, i) => ({
+        index: i + 1,
+        hex: rgbToHex(rgb[0], rgb[1], rgb[2]),
+        name: rgbToHex(rgb[0], rgb[1], rgb[2]),
+        rgb,
+      })),
+    ];
+  }
+
+  // Farthest-point seeding for deterministic high-contrast palette (preserves eyes/accents)
+  const centroids: [number, number, number][] = [];
+  // Pick darkest pixel first (outline / shadow anchor)
+  let darkestIdx = 0;
+  let minLuma = Infinity;
+  for (let i = 0; i < samples.length; i++) {
+    const luma = 0.299 * samples[i][0] + 0.587 * samples[i][1] + 0.114 * samples[i][2];
+    if (luma < minLuma) {
+      minLuma = luma;
+      darkestIdx = i;
+    }
+  }
+  centroids.push([...samples[darkestIdx]]);
+
+  const minDistSq = new Float32Array(samples.length);
+  minDistSq.fill(Infinity);
+
+  while (centroids.length < maxColors) {
+    const last = centroids[centroids.length - 1];
+    let farthestIdx = 0;
+    let maxDist = -1;
+    for (let i = 0; i < samples.length; i++) {
+      const d = colorDistance(samples[i][0], samples[i][1], samples[i][2], last[0], last[1], last[2]);
+      if (d < minDistSq[i]) minDistSq[i] = d;
+      if (minDistSq[i] > maxDist) {
+        maxDist = minDistSq[i];
+        farthestIdx = i;
+      }
+    }
+    if (maxDist <= 0) break;
+    centroids.push([...samples[farthestIdx]]);
+  }
+
+  // K-Means refinement (10 iterations)
+  const k = centroids.length;
+  const assignments = new Int32Array(samples.length);
+  for (let iter = 0; iter < 10; iter++) {
+    const sumR = new Float64Array(k);
+    const sumG = new Float64Array(k);
+    const sumB = new Float64Array(k);
+    const counts = new Int32Array(k);
+
+    for (let i = 0; i < samples.length; i++) {
+      const [sr, sg, sb] = samples[i];
+      let bestC = 0;
+      let bestD = Infinity;
+      for (let c = 0; c < k; c++) {
+        const d = colorDistance(sr, sg, sb, centroids[c][0], centroids[c][1], centroids[c][2]);
+        if (d < bestD) {
+          bestD = d;
+          bestC = c;
+        }
+      }
+      assignments[i] = bestC;
+      sumR[bestC] += sr;
+      sumG[bestC] += sg;
+      sumB[bestC] += sb;
+      counts[bestC]++;
+    }
+
+    for (let c = 0; c < k; c++) {
+      if (counts[c] > 0) {
+        centroids[c] = [
+          Math.round(sumR[c] / counts[c]),
+          Math.round(sumG[c] / counts[c]),
+          Math.round(sumB[c] / counts[c]),
+        ];
+      }
+    }
+  }
+
+  // Sort by luminance (darkest -> brightest) for tidy palette bar
+  centroids.sort(
+    (a, b) =>
+      (0.299 * a[0] + 0.587 * a[1] + 0.114 * a[2]) -
+      (0.299 * b[0] + 0.587 * b[1] + 0.114 * b[2])
+  );
+
+  return [
+    baseTransparent,
+    ...centroids.map((rgb, i) => ({
+      index: i + 1,
+      hex: rgbToHex(rgb[0], rgb[1], rgb[2]),
+      name: rgbToHex(rgb[0], rgb[1], rgb[2]),
+      rgb,
+    })),
+  ];
 }
 
 export const ImageImportModal: React.FC<ImageImportModalProps> = ({
@@ -75,22 +217,23 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
 
   // Conversion Options
   const [targetSize, setTargetSize] = useState<8 | 16 | 32 | 64>(
-    ([8, 16, 32, 64].includes(currentSize) ? currentSize : 32) as 8 | 16 | 32 | 64
+    ([8, 16, 32, 64].includes(currentSize) ? currentSize : 64) as 8 | 16 | 32 | 64
   );
+  const [colorMode, setColorMode] = useState<ImportColorMode>('auto16');
   const [fitMode, setFitMode] = useState<'cover' | 'contain'>('cover');
   const [dithering, setDithering] = useState<boolean>(false);
   const [protectBlack, setProtectBlack] = useState<boolean>(true);
-  const [removeBg, setRemoveBg] = useState<boolean>(false);
+  const [removeBg, setRemoveBg] = useState<boolean>(true);
   const [bgTolerance, setBgTolerance] = useState<number>(36);
-  const [brightness, setBrightness] = useState<number>(0); // -60 to +60
-  const [contrast, setContrast] = useState<number>(0); // -60 to +60
+  const [brightness, setBrightness] = useState<number>(0);
+  const [contrast, setContrast] = useState<number>(0);
   const [applyAllFrames, setApplyAllFrames] = useState<boolean>(false);
 
   const [previewGrid, setPreviewGrid] = useState<number[][] | null>(null);
+  const [previewPalette, setPreviewPalette] = useState<PaletteColor[]>(palette);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Sync default target size when modal opens
   useEffect(() => {
     if (isOpen && [8, 16, 32, 64].includes(currentSize)) {
       setTargetSize(currentSize as 8 | 16 | 32 | 64);
@@ -176,7 +319,6 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
     const imgData = ctx.getImageData(0, 0, targetSize, targetSize);
     const data = imgData.data;
 
-    // Prepare float RGB buffer + alpha mask
     const total = targetSize * targetSize;
     const bufR = new Float32Array(total);
     const bufG = new Float32Array(total);
@@ -192,12 +334,9 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
         isTransparent[i] = 1;
         continue;
       }
-      const r = clampByte(contrastFactor * (data[i * 4] - 128) + 128 + brightness);
-      const g = clampByte(contrastFactor * (data[i * 4 + 1] - 128) + 128 + brightness);
-      const b = clampByte(contrastFactor * (data[i * 4 + 2] - 128) + 128 + brightness);
-      bufR[i] = r;
-      bufG[i] = g;
-      bufB[i] = b;
+      bufR[i] = clampByte(contrastFactor * (data[i * 4] - 128) + 128 + brightness);
+      bufG[i] = clampByte(contrastFactor * (data[i * 4 + 1] - 128) + 128 + brightness);
+      bufB[i] = clampByte(contrastFactor * (data[i * 4 + 2] - 128) + 128 + brightness);
     }
 
     // Optional flood-fill background removal starting from 4 corners
@@ -247,10 +386,52 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
       }
     }
 
-    // Quantize to active 16-color palette (with optional Floyd-Steinberg dithering)
     const grid: number[][] = Array(targetSize)
       .fill(0)
       .map(() => Array(targetSize).fill(0));
+
+    // Mode: Full RGB (Unlimited true-color indexed palette)
+    if (colorMode === 'fullrgb') {
+      const dynamicPalette: PaletteColor[] = [
+        { index: 0, hex: '#000000', name: 'Transparent', rgb: [0, 0, 0] },
+      ];
+      const colorMap = new Map<string, number>();
+
+      for (let y = 0; y < targetSize; y++) {
+        for (let x = 0; x < targetSize; x++) {
+          const idx = y * targetSize + x;
+          if (isTransparent[idx]) {
+            grid[y][x] = 0;
+            continue;
+          }
+          const r = Math.round(clampByte(bufR[idx]));
+          const g = Math.round(clampByte(bufG[idx]));
+          const b = Math.round(clampByte(bufB[idx]));
+          const hex = rgbToHex(r, g, b);
+          let palIdx = colorMap.get(hex);
+          if (palIdx === undefined) {
+            palIdx = dynamicPalette.length;
+            colorMap.set(hex, palIdx);
+            dynamicPalette.push({ index: palIdx, hex, name: hex, rgb: [r, g, b] });
+          }
+          grid[y][x] = palIdx;
+        }
+      }
+
+      setPreviewPalette(dynamicPalette);
+      setPreviewGrid(grid);
+      return;
+    }
+
+    // Determine target palette (current, auto16, or auto32)
+    let activePalette = palette;
+    if (colorMode === 'auto16') {
+      activePalette = extractOptimalPalette(bufR, bufG, bufB, isTransparent, 15);
+    } else if (colorMode === 'auto32') {
+      activePalette = extractOptimalPalette(bufR, bufG, bufB, isTransparent, 31);
+    }
+
+    const useProtectBlack = colorMode === 'current' ? protectBlack : true;
 
     for (let y = 0; y < targetSize; y++) {
       for (let x = 0; x < targetSize; x++) {
@@ -264,11 +445,11 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
         const oldG = clampByte(bufG[idx]);
         const oldB = clampByte(bufB[idx]);
 
-        const palIdx = findClosestPaletteIndex(oldR, oldG, oldB, palette, protectBlack);
+        const palIdx = findClosestPaletteIndex(oldR, oldG, oldB, activePalette, useProtectBlack);
         grid[y][x] = palIdx;
 
         if (dithering) {
-          const [newR, newG, newB] = palette[palIdx].rgb;
+          const [newR, newG, newB] = activePalette[palIdx].rgb;
           const errR = oldR - newR;
           const errG = oldG - newG;
           const errB = oldB - newB;
@@ -292,8 +473,9 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
       }
     }
 
+    setPreviewPalette(activePalette);
     setPreviewGrid(grid);
-  }, [loadedImg, targetSize, fitMode, dithering, protectBlack, removeBg, bgTolerance, brightness, contrast, palette]);
+  }, [loadedImg, targetSize, colorMode, fitMode, dithering, protectBlack, removeBg, bgTolerance, brightness, contrast, palette]);
 
   // Draw pixelized preview canvas
   useEffect(() => {
@@ -307,7 +489,6 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
     canvas.height = previewDim;
     const cell = previewDim / targetSize;
 
-    // Checkerboard background
     const check = Math.max(4, cell / 2);
     for (let y = 0; y < previewDim; y += check) {
       for (let x = 0; x < previewDim; x += check) {
@@ -320,12 +501,12 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
       for (let c = 0; c < targetSize; c++) {
         const colorIdx = previewGrid[r]?.[c] ?? 0;
         if (colorIdx !== 0) {
-          ctx.fillStyle = palette[colorIdx]?.hex || '#ffffff';
+          ctx.fillStyle = previewPalette[colorIdx]?.hex || '#ffffff';
           ctx.fillRect(c * cell, r * cell, Math.ceil(cell), Math.ceil(cell));
         }
       }
     }
-  }, [previewGrid, targetSize, palette]);
+  }, [previewGrid, targetSize, previewPalette]);
 
   if (!isOpen) return null;
 
@@ -340,6 +521,8 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
     };
   };
 
+  const paletteToExport = colorMode === 'current' ? null : previewPalette;
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden my-4">
@@ -350,9 +533,9 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
               <ImageIcon className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-white">画像読み込み ＆ ドット絵変換スタジオ</h2>
+              <h2 className="text-sm font-bold text-white">画像読み込み ＆ ドット絵変換スタジオ（RGB対応）</h2>
               <p className="text-[11px] text-slate-400">
-                ローカル画像やクリップボード（Ctrl+V）から自動ドット変換、または下絵トレースとして読み込み
+                最適16/32色の自動抽出・フルRGBドット化・下絵トレースに対応（Ctrl+V貼り付け可）
               </p>
             </div>
           </div>
@@ -365,7 +548,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-5">
+        <div className="p-5 space-y-4">
           {/* Dropzone / File Selector */}
           <div
             onDragOver={(e) => {
@@ -380,7 +563,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
               if (file) loadFile(file);
             }}
             onClick={() => fileInputRef.current?.click()}
-            className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-all ${
+            className={`border-2 border-dashed rounded-xl p-3.5 text-center cursor-pointer transition-all ${
               isDragging
                 ? 'border-cyan-400 bg-cyan-500/10'
                 : imageUrl
@@ -398,8 +581,8 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                 if (file) loadFile(file);
               }}
             />
-            <div className="flex flex-col items-center gap-2">
-              <Upload className={`w-6 h-6 ${isDragging ? 'text-cyan-300' : 'text-slate-400'}`} />
+            <div className="flex flex-col items-center gap-1.5">
+              <Upload className={`w-5 h-5 ${isDragging ? 'text-cyan-300' : 'text-slate-400'}`} />
               <p className="text-xs font-medium text-slate-200">
                 {imageUrl
                   ? `選択中: ${fileName}（クリックまたはドロップで別の画像に変更）`
@@ -416,7 +599,6 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
               {/* Left: Visual Comparison Preview */}
               <div className="md:col-span-6 space-y-3">
                 <div className="grid grid-cols-2 gap-3">
-                  {/* Original */}
                   <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex flex-col items-center">
                     <span className="text-[10px] font-mono text-slate-400 mb-2">元画像 (Original)</span>
                     <div className="w-full aspect-square bg-slate-900 rounded-lg overflow-hidden flex items-center justify-center border border-slate-800">
@@ -428,7 +610,6 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Pixelized Result */}
                   <div className="bg-slate-950 border border-cyan-500/40 rounded-xl p-2.5 flex flex-col items-center">
                     <span className="text-[10px] font-mono text-cyan-300 mb-2">
                       変換結果 ({targetSize}×{targetSize})
@@ -442,18 +623,65 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                   </div>
                 </div>
 
-                {/* Quick Tips */}
-                <div className="p-2.5 bg-slate-950/70 border border-slate-800 rounded-lg text-[11px] text-slate-400 leading-relaxed">
-                  💡 <strong className="text-slate-200">おすすめの使い方：</strong>
-                  「変換＋下絵」で取り込んでから、キャンバスの<strong className="text-cyan-300">ホイール拡大＆Space移動</strong>で目や輪郭を数ドット手直しするとプロ級の仕上がりになります！
+                {/* Extracted Palette Preview */}
+                <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5">
+                  <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1.5">
+                    <span>使用パレット</span>
+                    <span className="text-cyan-300">
+                      {colorMode === 'fullrgb'
+                        ? `フルRGB (${previewPalette.length - 1}色)`
+                        : `${previewPalette.length - 1}色 + 透過`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {previewPalette.slice(1, 33).map((c) => (
+                      <div
+                        key={c.index}
+                        className="w-4 h-4 rounded-sm border border-slate-700/80"
+                        style={{ backgroundColor: c.hex }}
+                        title={c.hex}
+                      />
+                    ))}
+                    {previewPalette.length > 33 && (
+                      <span className="text-[10px] font-mono text-slate-400 ml-1">
+                        +{previewPalette.length - 33}色
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
               {/* Right: Tuning Controls */}
               <div className="md:col-span-6 space-y-3 bg-slate-950/60 border border-slate-800 rounded-xl p-3.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200 mb-1">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
                   <Sliders className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>変換パラメータ調整</span>
+                  <span>カラー＆変換パラメータ</span>
+                </div>
+
+                {/* Color Mode Selector */}
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">カラーパレット方式</label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {[
+                      { id: 'auto16', label: '✨ 最適16色 (GBA/SFC級)' },
+                      { id: 'auto32', label: '💎 最適32色 (リッチ)' },
+                      { id: 'fullrgb', label: '🌈 フルRGB (原色無制限)' },
+                      { id: 'current', label: '👾 現在の固定パレット' },
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setColorMode(m.id as ImportColorMode)}
+                        className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold border text-left transition-all ${
+                          colorMode === m.id
+                            ? 'bg-gradient-to-r from-cyan-500/25 to-purple-500/25 border-cyan-400 text-white shadow-sm'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {/* Target Size */}
@@ -482,7 +710,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setFitMode('cover')}
-                    className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border transition-all ${
+                    className={`py-1 px-2 rounded-lg text-[11px] font-medium border transition-all ${
                       fitMode === 'cover'
                         ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-200'
                         : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
@@ -493,7 +721,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setFitMode('contain')}
-                    className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border transition-all ${
+                    className={`py-1 px-2 rounded-lg text-[11px] font-medium border transition-all ${
                       fitMode === 'contain'
                         ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-200'
                         : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
@@ -504,25 +732,29 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                 </div>
 
                 {/* Checkboxes */}
-                <div className="space-y-2 pt-1">
-                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={dithering}
-                      onChange={(e) => setDithering(e.target.checked)}
-                      className="accent-cyan-500 rounded"
-                    />
-                    <span>ディザリング (Floyd-Steinberg 網掛け階調)</span>
-                  </label>
-                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={protectBlack}
-                      onChange={(e) => setProtectBlack(e.target.checked)}
-                      className="accent-cyan-500 rounded"
-                    />
-                    <span>黒い輪郭を透過抜けさせない (色1に保護)</span>
-                  </label>
+                <div className="space-y-1.5 pt-0.5">
+                  {colorMode !== 'fullrgb' && (
+                    <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={dithering}
+                        onChange={(e) => setDithering(e.target.checked)}
+                        className="accent-cyan-500 rounded"
+                      />
+                      <span>ディザリング (Floyd-Steinberg 網掛け階調)</span>
+                    </label>
+                  )}
+                  {colorMode === 'current' && (
+                    <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={protectBlack}
+                        onChange={(e) => setProtectBlack(e.target.checked)}
+                        className="accent-cyan-500 rounded"
+                      />
+                      <span>黒い輪郭を透過抜けさせない (色1に保護)</span>
+                    </label>
+                  )}
                   <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
                     <input
                       type="checkbox"
@@ -552,7 +784,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                 )}
 
                 {/* Brightness & Contrast */}
-                <div className="grid grid-cols-2 gap-3 pt-1">
+                <div className="grid grid-cols-2 gap-3 pt-0.5">
                   <div>
                     <div className="flex justify-between text-[10px] text-slate-400 font-mono mb-0.5">
                       <span>明るさ</span>
@@ -640,19 +872,17 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                   }
                 }}
                 className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 rounded-lg text-xs font-semibold transition-all"
-                title="ドット変換せず、半透明の下絵としてキャンバスに敷いて自分でドットを打つ"
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span>下絵として敷く（トレース用）</span>
+                <span>下絵として敷く</span>
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  onImportPixels(previewGrid, targetSize, applyAllFrames, fileName, makeTraceConfig());
+                  onImportPixels(previewGrid, targetSize, applyAllFrames, fileName, makeTraceConfig(), paletteToExport);
                   onClose();
                 }}
                 className="flex items-center gap-1.5 px-3 py-2 bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-200 border border-cyan-500/50 rounded-lg text-xs font-semibold transition-all"
-                title="自動変換結果を取り込みつつ、元画像も下絵に敷いて細かい修正をしやすくする"
               >
                 <Wand2 className="w-3.5 h-3.5" />
                 <span>変換＋下絵も敷く</span>
@@ -660,7 +890,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  onImportPixels(previewGrid, targetSize, applyAllFrames, fileName, null);
+                  onImportPixels(previewGrid, targetSize, applyAllFrames, fileName, null, paletteToExport);
                   onClose();
                 }}
                 className="flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-600 hover:to-amber-600 text-white rounded-lg text-xs font-bold shadow-lg shadow-rose-500/20 transition-all"

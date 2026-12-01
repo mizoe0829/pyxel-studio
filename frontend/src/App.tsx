@@ -9,7 +9,7 @@ import { SoundStudio } from './components/sound/SoundStudio';
 import { CodeSnippetsView } from './components/export/CodeSnippetsView';
 import { ExportModal } from './components/export/ExportModal';
 import { LibraryView } from './components/library/LibraryView';
-import { SpriteData, SoundData, SpriteGenerateRequest } from './types/pyxel';
+import { SpriteData, SoundData, SpriteGenerateRequest, PaletteColor } from './types/pyxel';
 import { generateSprite, generateSound, saveSpriteToLibrary, saveSoundToLibrary } from './services/api';
 import { createInitialFrames, PALETTE_PRESETS, PYXEL_PALETTE } from './utils/pyxelConstants';
 
@@ -19,9 +19,73 @@ export const App: React.FC = () => {
   const [isImageImportOpen, setIsImageImportOpen] = useState<boolean>(false);
   const [traceOverlay, setTraceOverlay] = useState<TraceOverlayConfig | null>(null);
 
-  // Palette State
+  // Palette State (Supports Hardware Presets + Custom / Full-RGB Palettes)
   const [paletteId, setPaletteId] = useState<string>('pyxel');
-  const currentPalette = PALETTE_PRESETS.find(p => p.id === paletteId)?.colors || PYXEL_PALETTE;
+  const [customPalette, setCustomPalette] = useState<PaletteColor[] | null>(null);
+  const currentPalette =
+    paletteId === 'custom' && customPalette
+      ? customPalette
+      : PALETTE_PRESETS.find((p) => p.id === paletteId)?.colors || PYXEL_PALETTE;
+
+  const hexToRgbTuple = (hex: string): [number, number, number] => {
+    const clean = hex.replace('#', '');
+    return [
+      parseInt(clean.slice(0, 2), 16) || 0,
+      parseInt(clean.slice(2, 4), 16) || 0,
+      parseInt(clean.slice(4, 6), 16) || 0,
+    ];
+  };
+
+  const handleChangePalettePreset = (presetId: string) => {
+    setPaletteId(presetId);
+    const presetColors = PALETTE_PRESETS.find((p) => p.id === presetId)?.colors || PYXEL_PALETTE;
+    if (selectedColorIndex >= presetColors.length) {
+      setSelectedColorIndex(1);
+    }
+    if (sprite) {
+      setSprite({ ...sprite, palette: presetColors });
+    }
+  };
+
+  const handleUpdatePaletteColor = (index: number, hex: string) => {
+    if (index <= 0) return;
+    const base = currentPalette.map((c) => ({ ...c, rgb: [...c.rgb] as [number, number, number] }));
+    if (index >= base.length) return;
+    base[index] = {
+      index,
+      hex: hex.toUpperCase(),
+      name: hex.toUpperCase(),
+      rgb: hexToRgbTuple(hex),
+    };
+    setCustomPalette(base);
+    setPaletteId('custom');
+    if (sprite) {
+      setSprite({ ...sprite, palette: base });
+    }
+  };
+
+  const handleAddCustomColor = (hex: string) => {
+    const upper = hex.toUpperCase();
+    const existingIdx = currentPalette.findIndex((c, idx) => idx > 0 && c.hex.toUpperCase() === upper);
+    if (existingIdx !== -1) {
+      setSelectedColorIndex(existingIdx);
+      return;
+    }
+    const base = currentPalette.map((c) => ({ ...c, rgb: [...c.rgb] as [number, number, number] }));
+    const newIdx = base.length;
+    base.push({
+      index: newIdx,
+      hex: upper,
+      name: upper,
+      rgb: hexToRgbTuple(upper),
+    });
+    setCustomPalette(base);
+    setPaletteId('custom');
+    setSelectedColorIndex(newIdx);
+    if (sprite) {
+      setSprite({ ...sprite, palette: base });
+    }
+  };
 
   // Sprite State
   const [sprite, setSprite] = useState<SpriteData | null>(null);
@@ -223,7 +287,8 @@ export const App: React.FC = () => {
     targetSize: 8 | 16 | 32 | 64,
     applyAllFrames: boolean,
     fileName: string,
-    alsoTrace?: TraceOverlayConfig | null
+    alsoTrace?: TraceOverlayConfig | null,
+    extractedPalette?: PaletteColor[] | null
   ) => {
     if (!sprite) return;
     const newFrames = applyAllFrames
@@ -234,6 +299,13 @@ export const App: React.FC = () => {
             : resizeFrameGrid(frame, sprite.size, targetSize)
         );
 
+    const activePal = extractedPalette && extractedPalette.length > 0 ? extractedPalette : currentPalette;
+    if (extractedPalette && extractedPalette.length > 0) {
+      setCustomPalette(extractedPalette);
+      setPaletteId('custom');
+      setSelectedColorIndex(1);
+    }
+
     setSprite({
       ...sprite,
       name: fileName || sprite.name,
@@ -241,7 +313,8 @@ export const App: React.FC = () => {
       width: targetSize,
       height: targetSize,
       frames: newFrames,
-      engine: '画像取込 (Image-to-Pixel)',
+      palette: activePal,
+      engine: extractedPalette ? `画像取込 (${extractedPalette.length - 1}色RGB)` : '画像取込 (Image-to-Pixel)',
       message: undefined,
     });
     if (alsoTrace) {
@@ -289,8 +362,10 @@ export const App: React.FC = () => {
                 selectedColorIndex={selectedColorIndex}
                 onSelectColor={setSelectedColorIndex}
                 paletteId={paletteId}
-                onChangePalette={setPaletteId}
+                onChangePalette={handleChangePalettePreset}
                 currentPalette={currentPalette}
+                onUpdatePaletteColor={handleUpdatePaletteColor}
+                onAddCustomColor={handleAddCustomColor}
               />
               {sprite.engine && (
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-900 border border-slate-800 rounded-lg text-xs font-mono">
@@ -333,7 +408,7 @@ export const App: React.FC = () => {
                   onClearFrame={handleClearFrame}
                   onDuplicateFrame={handleDuplicateFrame}
                   onSaveToLibrary={() => {
-                    if (sprite) saveSpriteToLibrary(sprite);
+                    if (sprite) saveSpriteToLibrary({ ...sprite, palette: currentPalette });
                   }}
                   onResizeCanvas={handleResizeCanvas}
                   onNewBlankCanvas={handleNewBlankCanvas}
@@ -369,6 +444,13 @@ export const App: React.FC = () => {
           <LibraryView
             onLoadSprite={(savedSp) => {
               setSprite(savedSp);
+              if (savedSp.palette && savedSp.palette.length > 0) {
+                setCustomPalette(savedSp.palette);
+                setPaletteId('custom');
+                setSelectedColorIndex(1);
+              } else {
+                setPaletteId('pyxel');
+              }
               setActiveTab('sprite');
             }}
             onLoadSound={(savedSnd) => {
@@ -392,6 +474,7 @@ export const App: React.FC = () => {
         onClose={() => setIsExportModalOpen(false)}
         sprite={sprite}
         sound={sound}
+        palette={currentPalette}
       />
 
       {/* Image Import & Pixelize Modal */}

@@ -115,6 +115,7 @@ export async function downloadPng(sprite: SpriteData, scale: number = 4, transpa
       width: sprite.size || sprite.width || 16,
       height: sprite.size || sprite.height || 16,
       frames: sprite.frames,
+      palette: sprite.palette || null,
       pyxel_image_code: sprite.code_snippet || sprite.pyxel_image_code || ''
     },
     scale: scale,
@@ -145,6 +146,7 @@ export async function downloadAvatarPng(
       width: sprite.size || sprite.width || 16,
       height: sprite.size || sprite.height || 16,
       frames: sprite.frames,
+      palette: sprite.palette || null,
       pyxel_image_code: sprite.code_snippet || sprite.pyxel_image_code || ''
     },
     scale: scale,
@@ -171,6 +173,7 @@ export async function downloadGif(sprite: SpriteData, scale: number = 4, fps: nu
       width: sprite.size || sprite.width || 16,
       height: sprite.size || sprite.height || 16,
       frames: sprite.frames,
+      palette: sprite.palette || null,
       pyxel_image_code: sprite.code_snippet || sprite.pyxel_image_code || ''
     },
     scale: scale,
@@ -219,6 +222,7 @@ export async function downloadPyxres(sprite?: SpriteData | null, sound?: SoundDa
       width: sprite.size || sprite.width || 16,
       height: sprite.size || sprite.height || 16,
       frames: sprite.frames,
+      palette: sprite.palette || null,
       pyxel_image_code: sprite.code_snippet || sprite.pyxel_image_code || ''
     } : null,
     sound: sound ? {
@@ -250,6 +254,7 @@ export async function downloadPythonRunner(sprite?: SpriteData | null, sound?: S
       width: sprite.size || sprite.width || 16,
       height: sprite.size || sprite.height || 16,
       frames: sprite.frames,
+      palette: sprite.palette || null,
       pyxel_image_code: sprite.code_snippet || sprite.pyxel_image_code || ''
     } : null,
     sound: sound ? {
@@ -299,6 +304,7 @@ export async function fetchSavedSprites(): Promise<SpriteData[]> {
     width: item.size || 16,
     height: item.size || 16,
     frames: item.frames,
+    palette: item.palette || undefined,
     pyxel_image_code: item.pyxel_image_code,
     code_snippet: item.pyxel_image_code,
     created_at: item.created_at,
@@ -313,6 +319,7 @@ export async function saveSpriteToLibrary(sprite: SpriteData): Promise<SpriteDat
     theme: sprite.theme || 'classic',
     size: sprite.size || 16,
     frames: sprite.frames,
+    palette: sprite.palette || null,
     pyxel_image_code: sprite.pyxel_image_code || sprite.code_snippet || '',
   };
   const res = await fetch(`${API_BASE}/library/sprites`, {

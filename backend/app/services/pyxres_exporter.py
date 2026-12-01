@@ -1,9 +1,45 @@
 import io
 import zipfile
-from typing import Optional, List
+from typing import Optional, List, Dict, Any, Tuple
 from PIL import Image
 from app.models.schemas import SpriteData, SoundData
-from app.core.palette import get_rgb
+from app.core.palette import get_rgb, PYXEL_PALETTE
+
+def _resolve_rgb(col_idx: int, custom_palette: Optional[List[Dict[str, Any]]]) -> Tuple[int, int, int]:
+    """Resolve pixel index to (R, G, B) using custom palette if provided, else official Pyxel 16."""
+    if custom_palette and 0 <= col_idx < len(custom_palette):
+        entry = custom_palette[col_idx]
+        if isinstance(entry, dict):
+            rgb = entry.get("rgb")
+            if isinstance(rgb, (list, tuple)) and len(rgb) == 3:
+                return (int(rgb[0]), int(rgb[1]), int(rgb[2]))
+            hex_c = str(entry.get("hex", "")).lstrip("#")
+            if len(hex_c) == 6:
+                try:
+                    return (int(hex_c[0:2], 16), int(hex_c[2:4], 16), int(hex_c[4:6], 16))
+                except ValueError:
+                    pass
+    return get_rgb(col_idx)
+
+def _to_pyxel_index(col_idx: int, custom_palette: Optional[List[Dict[str, Any]]]) -> int:
+    """Safely map any custom/RGB index into official Pyxel 0..15 index for .pyxres / main.py."""
+    if col_idx == 0:
+        return 0
+    if not custom_palette and 0 <= col_idx <= 15:
+        return col_idx
+    r, g, b = _resolve_rgb(col_idx, custom_palette)
+    best_idx = 1
+    best_dist = float("inf")
+    for p in PYXEL_PALETTE:
+        idx = p["index"]
+        if idx == 0:
+            continue
+        pr, pg, pb = p["rgb"]
+        dist = 0.299 * (r - pr) ** 2 + 0.587 * (g - pg) ** 2 + 0.114 * (b - pb) ** 2
+        if dist < best_dist:
+            best_dist = dist
+            best_idx = idx
+    return best_idx
 
 def generate_pyxel_resource_zip(sprite: Optional[SpriteData], sound: Optional[SoundData]) -> bytes:
     """
@@ -22,6 +58,7 @@ def generate_pyxel_resource_zip(sprite: Optional[SpriteData], sound: Optional[So
             bank_w = 256
             # Initialize 256x256 zeros
             bank_grid = [["0" for _ in range(bank_w)] for _ in range(bank_h)]
+            custom_pal = getattr(sprite, "palette", None)
 
             # Place frames horizontally at y = 0
             for f_idx, frame in enumerate(sprite.frames):
@@ -32,7 +69,8 @@ def generate_pyxel_resource_zip(sprite: Optional[SpriteData], sound: Optional[So
                     if r_idx >= bank_h:
                         break
                     for c_idx, col_val in enumerate(row):
-                        bank_grid[r_idx][x_start + c_idx] = f"{col_val:x}"
+                        mapped = _to_pyxel_index(col_val, custom_pal)
+                        bank_grid[r_idx][x_start + c_idx] = f"{mapped:x}"
 
             # Convert to text lines
             image_lines = ["".join(row) for row in bank_grid]
@@ -66,6 +104,7 @@ def generate_png_spritesheet(
 
     total_w = sprite.width * num_frames
     total_h = sprite.height
+    custom_pal = getattr(sprite, "palette", None)
 
     # Parse solid background color if provided and not transparent
     default_bg = (0, 0, 0, 0)
@@ -90,7 +129,7 @@ def generate_png_spritesheet(
                 elif not transparent_bg and col_idx == 0:
                     pixels[x_offset + x, y] = default_bg
                 else:
-                    r, g, b = get_rgb(col_idx)
+                    r, g, b = _resolve_rgb(col_idx, custom_pal)
                     pixels[x_offset + x, y] = (r, g, b, 255)
 
     # Pixel-perfect Nearest-Neighbor upscale
@@ -104,6 +143,7 @@ def generate_png_spritesheet(
 def generate_animated_gif(sprite: SpriteData, scale: int = 8, transparent_bg: bool = False, frame_duration_ms: int = 150) -> bytes:
     """Generates an animated GIF looping through all sprite frames"""
     images = []
+    custom_pal = getattr(sprite, "palette", None)
 
     for frame in sprite.frames:
         frame_img = Image.new("RGBA", (sprite.width, sprite.height), (0, 0, 0, 0))
@@ -113,7 +153,7 @@ def generate_animated_gif(sprite: SpriteData, scale: int = 8, transparent_bg: bo
                 if transparent_bg and col_idx == 0:
                     pixels[x, y] = (0, 0, 0, 0)
                 else:
-                    r, g, b = get_rgb(col_idx)
+                    r, g, b = _resolve_rgb(col_idx, custom_pal)
                     pixels[x, y] = (r, g, b, 255)
 
         # Scale up
@@ -149,10 +189,11 @@ def generate_python_runner_script(sprite: Optional[SpriteData], sound: Optional[
 
     # Sprite embedding
     if sprite:
+        custom_pal = getattr(sprite, "palette", None)
         script_lines.append("        # Setup Image Bank 0 (Sprite Frames)")
         for f_idx, frame in enumerate(sprite.frames):
             x_offset = f_idx * sprite.width
-            row_strs = [f'"{ "".join(f"{c:x}" for c in row) }"' for row in frame]
+            row_strs = [f'"{ "".join(f"{_to_pyxel_index(c, custom_pal):x}" for c in row) }"' for row in frame]
             script_lines.append(f"        pyxel.image(0).set({x_offset}, 0, [")
             for r in row_strs:
                 script_lines.append(f"            {r},")

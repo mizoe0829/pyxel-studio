@@ -13,7 +13,7 @@ import {
   User,
   Sparkles
 } from 'lucide-react';
-import { SpriteData, SoundData } from '../../types/pyxel';
+import { SpriteData, SoundData, PaletteColor } from '../../types/pyxel';
 import {
   downloadPng,
   downloadGif,
@@ -29,6 +29,7 @@ interface ExportModalProps {
   onClose: () => void;
   sprite: SpriteData | null;
   sound: SoundData | null;
+  palette?: PaletteColor[];
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({
@@ -36,12 +37,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onClose,
   sprite,
   sound,
+  palette = PYXEL_PALETTE,
 }) => {
   const [pngScale, setPngScale] = useState<number>(4);
   const [pngTransparent, setPngTransparent] = useState<boolean>(true);
   const [gifScale, setGifScale] = useState<number>(4);
   const [gifFps, setGifFps] = useState<number>(8);
-  const [avatarScale, setAvatarScale] = useState<number>(32); // 32x = 512x512
+  const [avatarTargetPx, setAvatarTargetPx] = useState<256 | 512 | 1024>(512);
   const [avatarBg, setAvatarBg] = useState<'transparent' | '#0f172a' | '#1d2b53' | '#7e2553'>('transparent');
   const [avatarFrame, setAvatarFrame] = useState<number>(0);
   const [copiedPython, setCopiedPython] = useState<boolean>(false);
@@ -49,13 +51,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   if (!isOpen) return null;
 
+  const activePalette = palette && palette.length > 0 ? palette : PYXEL_PALETTE;
+  const spriteSize = sprite?.size || sprite?.width || 16;
+  const computedAvatarScale = Math.max(1, Math.min(64, Math.round(avatarTargetPx / spriteSize)));
+  const spriteWithPalette: SpriteData | null = sprite ? { ...sprite, palette: activePalette } : null;
+
   const handleDownloadAvatar = async () => {
-    if (!sprite) return;
+    if (!spriteWithPalette) return;
     setIsExporting('avatar');
     try {
       await downloadAvatarPng(
-        sprite,
-        avatarScale,
+        spriteWithPalette,
+        computedAvatarScale,
         avatarBg === 'transparent',
         avatarFrame,
         avatarBg === 'transparent' ? undefined : avatarBg
@@ -81,7 +88,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         {frame.map((row, y) =>
           row.map((col, x) => {
             if (col === 0 && avatarBg === 'transparent') return null;
-            const hex = col === 0 ? avatarBg : (PYXEL_PALETTE[col]?.hex || '#000000');
+            const hex = col === 0 ? avatarBg : (activePalette[col]?.hex || '#000000');
             return <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill={hex} />;
           })
         )}
@@ -90,10 +97,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   const handleDownloadPng = async () => {
-    if (!sprite) return;
+    if (!spriteWithPalette) return;
     setIsExporting('png');
     try {
-      await downloadPng(sprite, pngScale, pngTransparent);
+      await downloadPng(spriteWithPalette, pngScale, pngTransparent);
     } catch (err) {
       console.error(err);
       alert('Failed to export PNG');
@@ -103,10 +110,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   const handleDownloadGif = async () => {
-    if (!sprite) return;
+    if (!spriteWithPalette) return;
     setIsExporting('gif');
     try {
-      await downloadGif(sprite, gifScale, gifFps);
+      await downloadGif(spriteWithPalette, gifScale, gifFps);
     } catch (err) {
       console.error(err);
       alert('Failed to export GIF');
@@ -131,7 +138,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const handleDownloadPyxres = async () => {
     setIsExporting('pyxres');
     try {
-      await downloadPyxres(sprite, sound);
+      await downloadPyxres(spriteWithPalette, sound);
     } catch (err) {
       console.error(err);
       alert('Failed to export .pyxres resource file');
@@ -143,7 +150,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const handleDownloadPython = async () => {
     setIsExporting('python');
     try {
-      await downloadPythonRunner(sprite, sound);
+      await downloadPythonRunner(spriteWithPalette, sound);
     } catch (err) {
       console.error(err);
       alert('Failed to export Python runner');
@@ -199,17 +206,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   {/* Resolution Selector */}
                   <div className="flex items-center gap-1">
                     <span className="text-[11px] text-slate-400 font-mono mr-1">Size:</span>
-                    {[
-                      { scale: 16, label: '256px' },
-                      { scale: 32, label: '512px (推奨)' },
-                      { scale: 64, label: '1024px' }
-                    ].map((s) => (
+                    {([
+                      { px: 256 as const, label: '256px' },
+                      { px: 512 as const, label: '512px (推奨)' },
+                      { px: 1024 as const, label: '1024px' }
+                    ]).map((s) => (
                       <button
-                        key={s.scale}
+                        key={s.px}
                         type="button"
-                        onClick={() => setAvatarScale(s.scale)}
+                        onClick={() => setAvatarTargetPx(s.px)}
                         className={`px-2 py-1 text-xs font-mono rounded transition-colors ${
-                          avatarScale === s.scale
+                          avatarTargetPx === s.px
                             ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
                             : 'text-slate-400 hover:text-white bg-slate-900'
                         }`}
@@ -271,7 +278,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   className="w-full sm:w-auto px-6 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-xs rounded-lg shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-40"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Download Avatar PNG ({(sprite?.size || 16) * avatarScale}x{(sprite?.size || 16) * avatarScale})</span>
+                  <span>Download Avatar PNG ({spriteSize * computedAvatarScale}x{spriteSize * computedAvatarScale})</span>
                 </button>
               </div>
 
