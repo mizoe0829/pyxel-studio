@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Navbar } from './components/Navbar';
 import { PaletteBar } from './components/sprite/PaletteBar';
-import { PixelCanvas } from './components/sprite/PixelCanvas';
+import { PixelCanvas, TraceOverlayConfig } from './components/sprite/PixelCanvas';
+import { ImageImportModal } from './components/sprite/ImageImportModal';
 import { AnimationPreview } from './components/sprite/AnimationPreview';
 import { GeneratorControls } from './components/sprite/GeneratorControls';
 import { SoundStudio } from './components/sound/SoundStudio';
@@ -15,6 +16,8 @@ import { createInitialFrames, PALETTE_PRESETS, PYXEL_PALETTE } from './utils/pyx
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'sprite' | 'sound' | 'library' | 'export'>('sprite');
   const [isExportModalOpen, setIsExportModalOpen] = useState<boolean>(false);
+  const [isImageImportOpen, setIsImageImportOpen] = useState<boolean>(false);
+  const [traceOverlay, setTraceOverlay] = useState<TraceOverlayConfig | null>(null);
 
   // Palette State
   const [paletteId, setPaletteId] = useState<string>('pyxel');
@@ -185,6 +188,75 @@ export const App: React.FC = () => {
     });
   };
 
+  // Helper to resize a single frame cleanly
+  const resizeFrameGrid = (frame: number[][], oldSize: number, newSize: number): number[][] => {
+    if (oldSize === newSize) return frame.map((row) => [...row]);
+    const newGrid = Array(newSize).fill(0).map(() => Array(newSize).fill(0));
+    if (newSize > oldSize) {
+      const factor = Math.round(newSize / oldSize);
+      for (let r = 0; r < oldSize; r++) {
+        for (let c = 0; c < oldSize; c++) {
+          const val = frame[r]?.[c] ?? 0;
+          for (let dr = 0; dr < factor; dr++) {
+            for (let dc = 0; dc < factor; dc++) {
+              if (r * factor + dr < newSize && c * factor + dc < newSize) {
+                newGrid[r * factor + dr][c * factor + dc] = val;
+              }
+            }
+          }
+        }
+      }
+    } else {
+      const factor = oldSize / newSize;
+      for (let r = 0; r < newSize; r++) {
+        for (let c = 0; c < newSize; c++) {
+          newGrid[r][c] = frame[Math.floor(r * factor)]?.[Math.floor(c * factor)] ?? 0;
+        }
+      }
+    }
+    return newGrid;
+  };
+
+  // Image Import -> Pixelized Grid Handler
+  const handleImportPixels = (
+    grid: number[][],
+    targetSize: 8 | 16 | 32 | 64,
+    applyAllFrames: boolean,
+    fileName: string,
+    alsoTrace?: TraceOverlayConfig | null
+  ) => {
+    if (!sprite) return;
+    const newFrames = applyAllFrames
+      ? [0, 1, 2, 3].map(() => grid.map((row) => [...row]))
+      : sprite.frames.map((frame, idx) =>
+          idx === currentFrameIdx
+            ? grid.map((row) => [...row])
+            : resizeFrameGrid(frame, sprite.size, targetSize)
+        );
+
+    setSprite({
+      ...sprite,
+      name: fileName || sprite.name,
+      size: targetSize,
+      width: targetSize,
+      height: targetSize,
+      frames: newFrames,
+      engine: '画像取込 (Image-to-Pixel)',
+      message: undefined,
+    });
+    if (alsoTrace) {
+      setTraceOverlay(alsoTrace);
+    }
+  };
+
+  // Image Import -> Trace Overlay Only Handler
+  const handleSetTraceOnly = (trace: TraceOverlayConfig, targetSize: 8 | 16 | 32 | 64) => {
+    if (sprite && sprite.size !== targetSize) {
+      handleResizeCanvas(targetSize);
+    }
+    setTraceOverlay(trace);
+  };
+
   return (
     <div className="min-h-screen bg-slate-950 flex flex-col font-sans">
       {/* Top Navbar */}
@@ -265,6 +337,9 @@ export const App: React.FC = () => {
                   }}
                   onResizeCanvas={handleResizeCanvas}
                   onNewBlankCanvas={handleNewBlankCanvas}
+                  onOpenImageImport={() => setIsImageImportOpen(true)}
+                  traceOverlay={traceOverlay}
+                  onUpdateTraceOverlay={setTraceOverlay}
                 />
               </div>
 
@@ -317,6 +392,17 @@ export const App: React.FC = () => {
         onClose={() => setIsExportModalOpen(false)}
         sprite={sprite}
         sound={sound}
+      />
+
+      {/* Image Import & Pixelize Modal */}
+      <ImageImportModal
+        isOpen={isImageImportOpen}
+        onClose={() => setIsImageImportOpen(false)}
+        currentSize={sprite?.size || 32}
+        currentFrameIdx={currentFrameIdx}
+        palette={currentPalette}
+        onImportPixels={handleImportPixels}
+        onSetTraceOnly={handleSetTraceOnly}
       />
     </div>
   );

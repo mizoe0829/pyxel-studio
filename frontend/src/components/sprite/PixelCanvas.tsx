@@ -11,12 +11,29 @@ import {
   Trash2,
   Copy,
   FilePlus2,
-  Replace
+  Replace,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  Hand,
+  ImagePlus,
+  Eye,
+  EyeOff,
+  X,
+  Layers
 } from 'lucide-react';
 import { PYXEL_PALETTE } from '../../utils/pyxelConstants';
 import { PaletteColor } from '../../types/pyxel';
 
-type Tool = 'pencil' | 'eraser' | 'bucket' | 'replace' | 'dropper';
+type Tool = 'pencil' | 'eraser' | 'bucket' | 'replace' | 'dropper' | 'pan';
+
+export interface TraceOverlayConfig {
+  url: string;
+  opacity: number;
+  visible: boolean;
+  fitMode: 'cover' | 'contain';
+  abovePixels: boolean;
+}
 
 interface PixelCanvasProps {
   size: number; // 8, 16, 32, or 64
@@ -32,7 +49,15 @@ interface PixelCanvasProps {
   onSaveToLibrary?: () => void;
   onResizeCanvas?: (newSize: 8 | 16 | 32 | 64) => void;
   onNewBlankCanvas?: () => void;
+  onOpenImageImport?: () => void;
+  traceOverlay?: TraceOverlayConfig | null;
+  onUpdateTraceOverlay?: (overlay: TraceOverlayConfig | null) => void;
 }
+
+const VIEWPORT_SIZE = 384;
+const INTERNAL_CANVAS_SIZE = 512; // Cleanly divisible by 8, 16, 32, 64
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 8;
 
 export const PixelCanvas: React.FC<PixelCanvasProps> = ({
   size,
@@ -48,13 +73,41 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
   onSaveToLibrary,
   onResizeCanvas,
   onNewBlankCanvas,
+  onOpenImageImport,
+  traceOverlay,
+  onUpdateTraceOverlay,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const traceImgRef = useRef<HTMLImageElement | null>(null);
+  const [traceImgLoaded, setTraceImgLoaded] = useState<number>(0);
+
   const [tool, setTool] = useState<Tool>('pencil');
   const [symmetry, setSymmetry] = useState<boolean>(true);
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [isDrawing, setIsDrawing] = useState<boolean>(false);
   const [saveToast, setSaveToast] = useState<boolean>(false);
+  const [hoverCell, setHoverCell] = useState<{ row: number; col: number } | null>(null);
+
+  // Zoom & Pan State
+  const [zoom, setZoom] = useState<number>(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState<boolean>(false);
+  const [isSpacePressed, setIsSpacePressed] = useState<boolean>(false);
+  const panStartRef = useRef<{ clientX: number; clientY: number; panX: number; panY: number }>({
+    clientX: 0,
+    clientY: 0,
+    panX: 0,
+    panY: 0,
+  });
+
+  // Keep latest zoom/pan in ref for native wheel listener
+  const zoomRef = useRef(zoom);
+  const panRef = useRef(pan);
+  useEffect(() => {
+    zoomRef.current = zoom;
+    panRef.current = pan;
+  }, [zoom, pan]);
 
   // Undo / Redo history for current frame
   const [history, setHistory] = useState<number[][][]>([]);
@@ -62,35 +115,196 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
 
   const currentGrid = frames[currentFrameIdx] || Array(size).fill(0).map(() => Array(size).fill(0));
 
-  // Initialize history when currentFrame changes externally
+  // Clamp pan so canvas remains accessible within viewport
+  const clampPan = useCallback((x: number, y: number, z: number) => {
+    if (z <= 1) return { x: 0, y: 0 };
+    const maxOffset = VIEWPORT_SIZE * (z - 1);
+    const margin = 48; // Slight breathing room
+    return {
+      x: Math.min(margin, Math.max(-maxOffset - margin, x)),
+      y: Math.min(margin, Math.max(-maxOffset - margin, y)),
+    };
+  }, []);
+
+  const resetView = useCallback(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, []);
+
+  const zoomAtPoint = useCallback(
+    (newZoomRaw: number, focalX: number, focalY: number) => {
+      const oldZoom = zoomRef.current;
+      const newZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(newZoomRaw.toFixed(2))));
+      if (newZoom === oldZoom) return;
+
+      if (newZoom <= 1) {
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
+        return;
+      }
+
+      const oldPan = panRef.current;
+      const worldX = (focalX - oldPan.x) / oldZoom;
+      const worldY = (focalY - oldPan.y) / oldZoom;
+      const nextPanX = focalX - worldX * newZoom;
+      const nextPanY = focalY - worldY * newZoom;
+
+      setZoom(newZoom);
+      setPan(clampPan(nextPanX, nextPanY, newZoom));
+    },
+    [clampPan]
+  );
+
+  const handleZoomStep = (direction: 'in' | 'out') => {
+    const steps = [1, 1.5, 2, 3, 4, 6, 8];
+    const current = zoomRef.current;
+    let next = current;
+    if (direction === 'in') {
+      next = steps.find((s) => s > current + 0.05) ?? MAX_ZOOM;
+    } else {
+      next = [...steps].reverse().find((s) => s < current - 0.05) ?? MIN_ZOOM;
+    }
+    zoomAtPoint(next, VIEWPORT_SIZE / 2, VIEWPORT_SIZE / 2);
+  };
+
+  // Load trace overlay image element when URL changes
+  useEffect(() => {
+    if (!traceOverlay?.url) {
+      traceImgRef.current = null;
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      traceImgRef.current = img;
+      setTraceImgLoaded((v) => v + 1);
+    };
+    img.src = traceOverlay.url;
+  }, [traceOverlay?.url]);
+
+  // Initialize history when currentFrame or size changes externally
   useEffect(() => {
     setHistory([JSON.parse(JSON.stringify(currentGrid))]);
     setHistoryStep(0);
-  }, [currentFrameIdx]);
+  }, [currentFrameIdx, size]);
 
-  const pushHistory = (newGrid: number[][]) => {
-    const updatedHistory = history.slice(0, historyStep + 1);
-    updatedHistory.push(JSON.parse(JSON.stringify(newGrid)));
-    if (updatedHistory.length > 30) updatedHistory.shift();
-    setHistory(updatedHistory);
-    setHistoryStep(updatedHistory.length - 1);
-  };
+  const pushHistory = useCallback((newGrid: number[][]) => {
+    setHistory((prev) => {
+      const updated = prev.slice(0, historyStep + 1);
+      updated.push(JSON.parse(JSON.stringify(newGrid)));
+      if (updated.length > 40) updated.shift();
+      setHistoryStep(updated.length - 1);
+      return updated;
+    });
+  }, [historyStep]);
 
-  const undo = () => {
+  const undo = useCallback(() => {
     if (historyStep > 0) {
       const prevGrid = JSON.parse(JSON.stringify(history[historyStep - 1]));
       setHistoryStep(historyStep - 1);
       onUpdateFrame(currentFrameIdx, prevGrid);
     }
-  };
+  }, [history, historyStep, currentFrameIdx, onUpdateFrame]);
 
-  const redo = () => {
+  const redo = useCallback(() => {
     if (historyStep < history.length - 1) {
       const nextGrid = JSON.parse(JSON.stringify(history[historyStep + 1]));
       setHistoryStep(historyStep + 1);
       onUpdateFrame(currentFrameIdx, nextGrid);
     }
-  };
+  }, [history, historyStep, currentFrameIdx, onUpdateFrame]);
+
+  // Keyboard shortcuts: Space for pan, Ctrl+Z/Y for Undo/Redo, +/-/0 for zoom
+  useEffect(() => {
+    const isInputFocused = () => {
+      const el = document.activeElement;
+      return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.getAttribute('contenteditable') === 'true');
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (isInputFocused()) return;
+
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        setIsSpacePressed(true);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          redo();
+        } else {
+          undo();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+      } else if (e.key === '0' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        resetView();
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        setIsSpacePressed(false);
+        setIsPanning(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
+  }, [undo, redo, resetView]);
+
+  // Native wheel event listener for cursor-centered zoom without scrolling page
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = vp.getBoundingClientRect();
+      const focalX = e.clientX - rect.left;
+      const focalY = e.clientY - rect.top;
+      const factor = e.deltaY < 0 ? 1.25 : 0.8;
+      zoomAtPoint(zoomRef.current * factor, focalX, focalY);
+    };
+
+    vp.addEventListener('wheel', handleWheel, { passive: false });
+    return () => vp.removeEventListener('wheel', handleWheel);
+  }, [zoomAtPoint]);
+
+  // Helper to draw trace image onto canvas
+  const drawTraceImage = useCallback(
+    (ctx: CanvasRenderingContext2D, canvasWidth: number, canvasHeight: number) => {
+      if (!traceOverlay?.visible || !traceImgRef.current) return;
+      const img = traceImgRef.current;
+      if (!img.naturalWidth || !img.naturalHeight) return;
+
+      ctx.save();
+      ctx.globalAlpha = traceOverlay.opacity;
+
+      const iw = img.naturalWidth;
+      const ih = img.naturalHeight;
+
+      if (traceOverlay.fitMode === 'cover') {
+        const minDim = Math.min(iw, ih);
+        const sx = (iw - minDim) / 2;
+        const sy = (ih - minDim) / 2;
+        ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, canvasWidth, canvasHeight);
+      } else {
+        const scale = Math.min(canvasWidth / iw, canvasHeight / ih);
+        const dw = iw * scale;
+        const dh = ih * scale;
+        const dx = (canvasWidth - dw) / 2;
+        const dy = (canvasHeight - dh) / 2;
+        ctx.drawImage(img, 0, 0, iw, ih, dx, dy, dw, dh);
+      }
+      ctx.restore();
+    },
+    [traceOverlay]
+  );
 
   // Canvas drawing effect
   useEffect(() => {
@@ -106,41 +320,43 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
 
     ctx.clearRect(0, 0, canvasWidth, canvasHeight);
 
-    // Render checkered background for transparency (color 0)
+    // 1. Render checkered background for transparency (color 0)
     const checkSize = cellWidth / 2;
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(c * cellWidth, r * cellHeight, cellWidth, cellHeight);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(c * cellWidth, r * cellHeight, checkSize, checkSize);
+        ctx.fillRect(c * cellWidth + checkSize, r * cellHeight + checkSize, checkSize, checkSize);
+      }
+    }
+
+    // 2. Trace overlay UNDER pixels
+    if (traceOverlay && !traceOverlay.abovePixels) {
+      drawTraceImage(ctx, canvasWidth, canvasHeight);
+    }
+
+    // 3. Render actual pixel colors
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
         const colorIdx = currentGrid[r]?.[c] ?? 0;
-        if (colorIdx === 0) {
-          // Checker pattern
-          ctx.fillStyle = '#0f172a';
-          ctx.fillRect(c * cellWidth, r * cellHeight, cellWidth, cellHeight);
-          ctx.fillStyle = '#1e293b';
-          ctx.fillRect(c * cellWidth, r * cellHeight, checkSize, checkSize);
-          ctx.fillRect(c * cellWidth + checkSize, r * cellHeight + checkSize, checkSize, checkSize);
-        } else {
+        if (colorIdx !== 0) {
           ctx.fillStyle = palette[colorIdx]?.hex || '#ffffff';
           ctx.fillRect(c * cellWidth, r * cellHeight, cellWidth, cellHeight);
         }
       }
     }
 
-    // Symmetry centerline
-    if (symmetry) {
-      ctx.strokeStyle = 'rgba(244, 63, 94, 0.4)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(canvasWidth / 2, 0);
-      ctx.lineTo(canvasWidth / 2, canvasHeight);
-      ctx.stroke();
-      ctx.setLineDash([]);
+    // 4. Trace overlay ABOVE pixels (semi-transparent guide)
+    if (traceOverlay && traceOverlay.abovePixels) {
+      drawTraceImage(ctx, canvasWidth, canvasHeight);
     }
 
-    // Grid lines
+    // 5. Grid lines
     if (showGrid) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = zoom >= 3 ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.08)';
+      ctx.lineWidth = Math.max(0.5, 1 / zoom);
       ctx.beginPath();
       for (let i = 0; i <= size; i++) {
         ctx.moveTo(i * cellWidth, 0);
@@ -150,7 +366,37 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
       }
       ctx.stroke();
     }
-  }, [currentGrid, size, symmetry, showGrid, palette]);
+
+    // 6. Symmetry centerline
+    if (symmetry) {
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
+      ctx.lineWidth = Math.max(1, 2 / zoom);
+      ctx.setLineDash([4 / zoom, 4 / zoom]);
+      ctx.beginPath();
+      ctx.moveTo(canvasWidth / 2, 0);
+      ctx.lineTo(canvasWidth / 2, canvasHeight);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // 7. Hover cell highlight cursor
+    if (hoverCell && tool !== 'pan' && !isSpacePressed && !isPanning) {
+      const { row, col } = hoverCell;
+      if (row >= 0 && row < size && col >= 0 && col < size) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.lineWidth = Math.max(1, 2 / zoom);
+        ctx.strokeRect(col * cellWidth + 0.5, row * cellHeight + 0.5, cellWidth - 1, cellHeight - 1);
+
+        if (symmetry && (tool === 'pencil' || tool === 'eraser')) {
+          const mirrorC = size - 1 - col;
+          if (mirrorC !== col) {
+            ctx.strokeStyle = 'rgba(244, 63, 94, 0.75)';
+            ctx.strokeRect(mirrorC * cellWidth + 0.5, row * cellHeight + 0.5, cellWidth - 1, cellHeight - 1);
+          }
+        }
+      }
+    }
+  }, [currentGrid, size, symmetry, showGrid, palette, zoom, hoverCell, tool, isSpacePressed, isPanning, traceOverlay, traceImgLoaded, drawTraceImage]);
 
   // Handle cell click / drag
   const applyToolToCell = useCallback((r: number, c: number) => {
@@ -225,42 +471,82 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
     if (changed) {
       onUpdateFrame(currentFrameIdx, newGrid);
     }
-  }, [tool, size, currentGrid, selectedColorIndex, symmetry, currentFrameIdx, onSelectColor, onUpdateFrame]);
+  }, [tool, size, currentGrid, selectedColorIndex, symmetry, currentFrameIdx, onSelectColor, onUpdateFrame, pushHistory]);
 
-  const getCanvasCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const getCanvasCoords = (e: React.MouseEvent<HTMLDivElement | HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
+    if (x < 0 || y < 0 || x >= rect.width || y >= rect.height) return null;
     const col = Math.floor((x / rect.width) * size);
     const row = Math.floor((y / rect.height) * size);
+    if (col < 0 || col >= size || row < 0 || row >= size) return null;
     return { row, col };
   };
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handleViewportMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    // Middle click, Space + Left click, or Pan tool => Pan mode
+    if (e.button === 1 || tool === 'pan' || isSpacePressed) {
+      e.preventDefault();
+      setIsPanning(true);
+      panStartRef.current = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        panX: pan.x,
+        panY: pan.y,
+      };
+      return;
+    }
+
+    if (e.button !== 0) return;
+
     setIsDrawing(true);
     const coords = getCanvasCoords(e);
     if (coords) applyToolToCell(coords.row, coords.col);
   };
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!isDrawing || tool === 'bucket' || tool === 'replace' || tool === 'dropper') return;
+  const handleViewportMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isPanning) {
+      const dx = e.clientX - panStartRef.current.clientX;
+      const dy = e.clientY - panStartRef.current.clientY;
+      setPan(clampPan(panStartRef.current.panX + dx, panStartRef.current.panY + dy, zoom));
+      return;
+    }
+
     const coords = getCanvasCoords(e);
+    setHoverCell(coords);
+
+    if (!isDrawing || tool === 'bucket' || tool === 'replace' || tool === 'dropper' || tool === 'pan') return;
     if (coords) applyToolToCell(coords.row, coords.col);
   };
 
-  const handleMouseUp = () => {
+  const handleViewportMouseUp = () => {
+    if (isPanning) {
+      setIsPanning(false);
+    }
     if (isDrawing) {
       setIsDrawing(false);
       pushHistory(currentGrid);
     }
   };
 
+  const handleViewportMouseLeave = () => {
+    setHoverCell(null);
+    handleViewportMouseUp();
+  };
+
+  const viewportCursor = isPanning
+    ? 'cursor-grabbing'
+    : tool === 'pan' || isSpacePressed
+    ? 'cursor-grab'
+    : 'cursor-crosshair';
+
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-xl flex flex-col items-center">
-      {/* Top Toolbar */}
-      <div className="w-full flex items-center justify-between mb-4 flex-wrap gap-2">
+    <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-xl flex flex-col items-center w-full">
+      {/* Top Toolbar Row 1: Drawing Tools + Symmetry/Grid + Undo/Redo */}
+      <div className="w-full flex items-center justify-between mb-2.5 flex-wrap gap-2">
         {/* Drawing Tools */}
         <div className="flex items-center space-x-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
           <button
@@ -268,7 +554,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
             className={`p-1.5 rounded-md transition-all ${
               tool === 'pencil' ? 'bg-rose-500 text-white shadow' : 'text-slate-400 hover:text-white'
             }`}
-            title="Pencil Tool"
+            title="ペン (Pencil)"
           >
             <Paintbrush className="w-4 h-4" />
           </button>
@@ -277,7 +563,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
             className={`p-1.5 rounded-md transition-all ${
               tool === 'eraser' ? 'bg-rose-500 text-white shadow' : 'text-slate-400 hover:text-white'
             }`}
-            title="Eraser (Color 0)"
+            title="消しゴム (Eraser / Color 0)"
           >
             <Eraser className="w-4 h-4" />
           </button>
@@ -286,7 +572,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
             className={`p-1.5 rounded-md transition-all ${
               tool === 'bucket' ? 'bg-rose-500 text-white shadow' : 'text-slate-400 hover:text-white'
             }`}
-            title="Fill Bucket (つなぎ塗りつぶし)"
+            title="塗りつぶし (Fill Bucket)"
           >
             <PaintBucket className="w-4 h-4" />
           </button>
@@ -295,7 +581,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
             className={`p-1.5 rounded-md transition-all ${
               tool === 'replace' ? 'bg-rose-500 text-white shadow' : 'text-slate-400 hover:text-white'
             }`}
-            title="Color Replace (画面内の同色を一括置換)"
+            title="一括色置換 (Color Replace)"
           >
             <Replace className="w-4 h-4" />
           </button>
@@ -304,9 +590,19 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
             className={`p-1.5 rounded-md transition-all ${
               tool === 'dropper' ? 'bg-rose-500 text-white shadow' : 'text-slate-400 hover:text-white'
             }`}
-            title="Eyedropper Color Picker (スポイト)"
+            title="スポイト (Eyedropper)"
           >
             <Pipette className="w-4 h-4" />
+          </button>
+          <div className="w-px h-4 bg-slate-800 mx-0.5" />
+          <button
+            onClick={() => setTool('pan')}
+            className={`p-1.5 rounded-md transition-all ${
+              tool === 'pan' || isSpacePressed ? 'bg-cyan-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
+            }`}
+            title="手のひら / パン移動 (Spaceキー押しながらドラッグでも移動可)"
+          >
+            <Hand className="w-4 h-4" />
           </button>
         </div>
 
@@ -314,20 +610,20 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
         <div className="flex items-center space-x-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
           <button
             onClick={() => setSymmetry(!symmetry)}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+            className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-all ${
               symmetry ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40' : 'text-slate-400 hover:text-white'
             }`}
-            title="Mirror Symmetry (Left/Right)"
+            title="左右対称モード (Mirror Symmetry)"
           >
             <Columns className="w-3.5 h-3.5" />
-            <span>Symmetry</span>
+            <span>対称</span>
           </button>
           <button
             onClick={() => setShowGrid(!showGrid)}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+            className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-all ${
               showGrid ? 'bg-slate-800 text-slate-200' : 'text-slate-500 hover:text-white'
             }`}
-            title="Toggle Pixel Grid"
+            title="グリッド表示切替"
           >
             <Grid className="w-3.5 h-3.5" />
             <span>Grid</span>
@@ -340,7 +636,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
             onClick={undo}
             disabled={historyStep <= 0}
             className="p-1.5 rounded-md text-slate-400 hover:text-white disabled:opacity-30 disabled:hover:text-slate-400"
-            title="Undo"
+            title="元に戻す (Ctrl+Z)"
           >
             <Undo2 className="w-4 h-4" />
           </button>
@@ -348,10 +644,53 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
             onClick={redo}
             disabled={historyStep >= history.length - 1}
             className="p-1.5 rounded-md text-slate-400 hover:text-white disabled:opacity-30 disabled:hover:text-slate-400"
-            title="Redo"
+            title="やり直し (Ctrl+Y)"
           >
             <Redo2 className="w-4 h-4" />
           </button>
+        </div>
+      </div>
+
+      {/* Top Toolbar Row 2: Zoom Controls + Size Switcher + Image Import + Blank Canvas */}
+      <div className="w-full flex items-center justify-between mb-3 flex-wrap gap-2">
+        {/* Zoom Controls */}
+        <div className="flex items-center space-x-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+          <button
+            type="button"
+            onClick={() => handleZoomStep('out')}
+            disabled={zoom <= MIN_ZOOM}
+            className="p-1 rounded text-slate-400 hover:text-white disabled:opacity-30 transition-colors"
+            title="縮小 (ホイール下)"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={resetView}
+            className="px-1.5 py-0.5 text-[11px] font-mono text-cyan-300 hover:text-white hover:bg-slate-800 rounded min-w-[44px] text-center transition-colors"
+            title="クリックでズーム・位置をリセット (100%)"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={() => handleZoomStep('in')}
+            disabled={zoom >= MAX_ZOOM}
+            className="p-1 rounded text-slate-400 hover:text-white disabled:opacity-30 transition-colors"
+            title="拡大 (ホイール上)"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+          {zoom > 1 && (
+            <button
+              type="button"
+              onClick={resetView}
+              className="p-1 rounded text-amber-400 hover:text-amber-300 hover:bg-slate-800 transition-colors"
+              title="表示位置リセット"
+            >
+              <RotateCcw className="w-3 h-3" />
+            </button>
+          )}
         </div>
 
         {/* Quick Size Switcher */}
@@ -362,12 +701,12 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
                 key={s}
                 type="button"
                 onClick={() => onResizeCanvas(s)}
-                className={`px-2 py-0.5 rounded text-[11px] font-mono transition-all ${
+                className={`px-1.5 py-0.5 rounded text-[11px] font-mono transition-all ${
                   size === s
                     ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white font-bold shadow-sm'
                     : 'text-slate-400 hover:text-white'
                 }`}
-                title={`Switch canvas to ${s}x${s}`}
+                title={`キャンバスを ${s}x${s} に変更`}
               >
                 {s}x{s}
               </button>
@@ -375,32 +714,125 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
           </div>
         )}
 
-        {/* New Blank Canvas Button */}
-        {onNewBlankCanvas && (
-          <button
-            type="button"
-            onClick={onNewBlankCanvas}
-            className="flex items-center gap-1.5 px-2.5 py-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 hover:text-white rounded-lg text-xs font-semibold border border-rose-500/30 transition-all shadow-sm"
-            title="キャンバスを全消去して白紙から自分で描く"
-          >
-            <FilePlus2 className="w-3.5 h-3.5 text-rose-400" />
-            <span>白紙から描く</span>
-          </button>
-        )}
+        {/* Image Import & Blank Canvas Actions */}
+        <div className="flex items-center gap-1.5">
+          {onOpenImageImport && (
+            <button
+              type="button"
+              onClick={onOpenImageImport}
+              className="flex items-center gap-1 px-2.5 py-1 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 hover:text-white rounded-lg text-xs font-semibold border border-cyan-500/40 transition-all shadow-sm"
+              title="画像を読み込んでドット絵変換、または下絵（トレース）として表示"
+            >
+              <ImagePlus className="w-3.5 h-3.5 text-cyan-400" />
+              <span>画像読込</span>
+            </button>
+          )}
+          {onNewBlankCanvas && (
+            <button
+              type="button"
+              onClick={onNewBlankCanvas}
+              className="flex items-center gap-1 px-2 py-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 hover:text-white rounded-lg text-xs font-semibold border border-rose-500/30 transition-all shadow-sm"
+              title="キャンバスを全消去して白紙から自分で描く"
+            >
+              <FilePlus2 className="w-3.5 h-3.5 text-rose-400" />
+              <span>白紙</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Main Canvas */}
-      <div className="relative border-4 border-slate-800 rounded-xl overflow-hidden shadow-2xl bg-slate-950 group">
-        <canvas
-          ref={canvasRef}
-          width={384}
-          height={384}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
-          className="pixelated cursor-crosshair block"
-        />
+      {/* Trace Overlay Control Bar (Visible only when a trace image is loaded) */}
+      {traceOverlay && onUpdateTraceOverlay && (
+        <div className="w-full mb-3 px-3 py-1.5 bg-cyan-950/40 border border-cyan-500/30 rounded-lg flex items-center justify-between gap-2 flex-wrap text-xs">
+          <div className="flex items-center gap-2">
+            <span className="text-cyan-300 font-semibold flex items-center gap-1">
+              <Layers className="w-3.5 h-3.5" />
+              下絵トレース
+            </span>
+            <button
+              type="button"
+              onClick={() => onUpdateTraceOverlay({ ...traceOverlay, visible: !traceOverlay.visible })}
+              className={`p-1 rounded border transition-colors ${
+                traceOverlay.visible
+                  ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-200'
+                  : 'bg-slate-900 border-slate-700 text-slate-500'
+              }`}
+              title={traceOverlay.visible ? '下絵を非表示' : '下絵を表示'}
+            >
+              {traceOverlay.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateTraceOverlay({ ...traceOverlay, abovePixels: !traceOverlay.abovePixels })}
+              className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] text-slate-300 hover:text-white"
+              title="下絵の表示レイヤー順（ドットの下 / ドットの上）を切り替え"
+            >
+              {traceOverlay.abovePixels ? '最前面' : '背面'}
+            </button>
+          </div>
+          <div className="flex items-center gap-2 flex-1 max-w-[160px]">
+            <span className="text-[10px] text-slate-400 font-mono">透過</span>
+            <input
+              type="range"
+              min={0.1}
+              max={0.9}
+              step={0.05}
+              value={traceOverlay.opacity}
+              onChange={(e) => onUpdateTraceOverlay({ ...traceOverlay, opacity: Number(e.target.value) })}
+              className="w-full accent-cyan-400 h-1 bg-slate-800 rounded-lg cursor-pointer"
+            />
+            <span className="text-[10px] text-cyan-300 font-mono w-7 text-right">
+              {Math.round(traceOverlay.opacity * 100)}%
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onUpdateTraceOverlay(null)}
+            className="p-1 text-slate-400 hover:text-rose-400 transition-colors"
+            title="下絵を解除"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Main Zoomable & Pannable Viewport */}
+      <div
+        ref={viewportRef}
+        onMouseDown={handleViewportMouseDown}
+        onMouseMove={handleViewportMouseMove}
+        onMouseUp={handleViewportMouseUp}
+        onMouseLeave={handleViewportMouseLeave}
+        onContextMenu={(e) => e.preventDefault()}
+        style={{ width: VIEWPORT_SIZE, height: VIEWPORT_SIZE }}
+        className={`relative border-4 border-slate-800 rounded-xl overflow-hidden shadow-2xl bg-slate-950 select-none ${viewportCursor}`}
+      >
+        <div
+          style={{
+            width: VIEWPORT_SIZE,
+            height: VIEWPORT_SIZE,
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+            transformOrigin: '0 0',
+          }}
+        >
+          <canvas
+            ref={canvasRef}
+            width={INTERNAL_CANVAS_SIZE}
+            height={INTERNAL_CANVAS_SIZE}
+            style={{ width: VIEWPORT_SIZE, height: VIEWPORT_SIZE }}
+            className="pixelated block pointer-events-none"
+          />
+        </div>
+
+        {/* Floating Zoom/Coords HUD Badge */}
+        <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between pointer-events-none">
+          <div className="px-2 py-0.5 bg-slate-950/85 border border-slate-700/70 rounded text-[10px] font-mono text-slate-300 backdrop-blur-sm">
+            {hoverCell ? `X:${hoverCell.col}  Y:${hoverCell.row}` : `${size}×${size} px`}
+          </div>
+          <div className="px-2 py-0.5 bg-slate-950/85 border border-slate-700/70 rounded text-[10px] font-mono text-slate-400 backdrop-blur-sm">
+            {zoom > 1 ? `🔍 ${Math.round(zoom * 100)}% • Space+ドラッグで移動` : 'ホイールで拡大 / Spaceで移動'}
+          </div>
+        </div>
       </div>
 
       {/* Frame Switcher Bar */}

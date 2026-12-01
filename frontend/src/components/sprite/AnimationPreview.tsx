@@ -143,7 +143,7 @@ export const AnimationPreview: React.FC<AnimationPreviewProps> = ({ frames, size
               <span className="absolute top-0.5 left-1 text-[8px] font-mono text-slate-500">
                 F{idx + 1}
               </span>
-              <MiniCanvas frame={frame} size={size} />
+              <MiniCanvas frame={frame} size={size} palette={palette} />
             </div>
           ))}
         </div>
@@ -153,7 +153,7 @@ export const AnimationPreview: React.FC<AnimationPreviewProps> = ({ frames, size
 };
 
 // Mini canvas helper for thumbnail strip
-const MiniCanvas: React.FC<{ frame: number[][]; size: number }> = ({ frame, size }) => {
+const MiniCanvas: React.FC<{ frame: number[][]; size: number; palette: PaletteColor[] }> = ({ frame, size, palette }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -162,7 +162,7 @@ const MiniCanvas: React.FC<{ frame: number[][]; size: number }> = ({ frame, size
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const scale = 2;
+    const scale = size >= 64 ? 1 : size >= 32 ? 2 : 3;
     canvas.width = size * scale;
     canvas.height = size * scale;
 
@@ -172,12 +172,12 @@ const MiniCanvas: React.FC<{ frame: number[][]; size: number }> = ({ frame, size
       for (let c = 0; c < size; c++) {
         const colorIdx = frame[r]?.[c] ?? 0;
         if (colorIdx !== 0) {
-          ctx.fillStyle = PYXEL_PALETTE[colorIdx].hex;
+          ctx.fillStyle = palette[colorIdx]?.hex || '#ffffff';
           ctx.fillRect(c * scale, r * scale, scale, scale);
         }
       }
     }
-  }, [frame, size]);
+  }, [frame, size, palette]);
 
-  return <canvas ref={canvasRef} className="pixelated my-1" />;
+  return <canvas ref={canvasRef} className="pixelated my-1 w-full h-auto max-w-[48px] aspect-square object-contain" />;
 };
