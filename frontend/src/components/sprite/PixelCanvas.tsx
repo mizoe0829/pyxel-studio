@@ -33,6 +33,9 @@ export interface TraceOverlayConfig {
   visible: boolean;
   fitMode: 'cover' | 'contain';
   abovePixels: boolean;
+  cropZoom?: number;
+  cropOffsetX?: number;
+  cropOffsetY?: number;
 }
 
 interface PixelCanvasProps {
@@ -287,20 +290,18 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
 
       const iw = img.naturalWidth;
       const ih = img.naturalHeight;
+      const cropZoom = traceOverlay.cropZoom ?? 1;
+      const cropOffsetX = traceOverlay.cropOffsetX ?? 0;
+      const cropOffsetY = traceOverlay.cropOffsetY ?? 0;
 
-      if (traceOverlay.fitMode === 'cover') {
-        const minDim = Math.min(iw, ih);
-        const sx = (iw - minDim) / 2;
-        const sy = (ih - minDim) / 2;
-        ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, canvasWidth, canvasHeight);
-      } else {
-        const scale = Math.min(canvasWidth / iw, canvasHeight / ih);
-        const dw = iw * scale;
-        const dh = ih * scale;
-        const dx = (canvasWidth - dw) / 2;
-        const dy = (canvasHeight - dh) / 2;
-        ctx.drawImage(img, 0, 0, iw, ih, dx, dy, dw, dh);
-      }
+      const baseSize = traceOverlay.fitMode === 'cover' ? Math.min(iw, ih) : Math.max(iw, ih);
+      const cropDim = baseSize / cropZoom;
+      const sx = (iw - cropDim) / 2 - cropOffsetX * baseSize;
+      const sy = (ih - cropDim) / 2 - cropOffsetY * baseSize;
+      const scale = canvasWidth / cropDim;
+      const dx = -sx * scale;
+      const dy = -sy * scale;
+      ctx.drawImage(img, dx, dy, iw * scale, ih * scale);
       ctx.restore();
     },
     [traceOverlay]

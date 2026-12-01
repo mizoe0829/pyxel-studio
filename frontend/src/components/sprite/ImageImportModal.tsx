@@ -7,13 +7,17 @@ import {
   Layers,
   Sliders,
   Check,
-  Wand2
+  Wand2,
+  Move,
+  RotateCcw,
+  Crop
 } from 'lucide-react';
 import { PaletteColor } from '../../types/pyxel';
 import { PYXEL_PALETTE } from '../../utils/pyxelConstants';
 import { TraceOverlayConfig } from './PixelCanvas';
 
 type ImportColorMode = 'auto16' | 'auto32' | 'fullrgb' | 'current';
+type SamplingMode = 'crisp' | 'smooth';
 
 interface ImageImportModalProps {
   isOpen: boolean;
@@ -37,7 +41,6 @@ function rgbToHex(r: number, g: number, b: number): string {
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
 }
 
-// Perceptual color distance (RGB weighted)
 function colorDistance(r1: number, g1: number, b1: number, r2: number, g2: number, b2: number): number {
   const dr = r1 - r2;
   const dg = g1 - g2;
@@ -67,16 +70,42 @@ function findClosestPaletteIndex(
   return bestIdx;
 }
 
+function drawCroppedToCanvas(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  dstSize: number,
+  fitMode: 'cover' | 'contain',
+  cropZoom: number,
+  cropOffsetX: number,
+  cropOffsetY: number,
+  smooth: boolean
+) {
+  const iw = img.naturalWidth;
+  const ih = img.naturalHeight;
+  const baseSize = fitMode === 'cover' ? Math.min(iw, ih) : Math.max(iw, ih);
+  const cropDim = baseSize / cropZoom;
+  const sx = (iw - cropDim) / 2 - cropOffsetX * baseSize;
+  const sy = (ih - cropDim) / 2 - cropOffsetY * baseSize;
+  const scale = dstSize / cropDim;
+  const dx = -sx * scale;
+  const dy = -sy * scale;
+
+  ctx.imageSmoothingEnabled = smooth;
+  if (smooth) {
+    ctx.imageSmoothingQuality = 'high';
+  }
+  ctx.drawImage(img, dx, dy, iw * scale, ih * scale);
+}
+
 /**
  * Extract optimal K colors using Farthest-Point Initialization + K-Means
- * Preserves small vibrant accents (eyes, flames, highlights) cleanly.
  */
 function extractOptimalPalette(
   bufR: Float32Array,
   bufG: Float32Array,
   bufB: Float32Array,
   isTransparent: Uint8Array,
-  maxColors: number // e.g., 15 or 31 (excluding index 0 transparent)
+  maxColors: number
 ): PaletteColor[] {
   const samples: [number, number, number][] = [];
   const seen = new Set<number>();
@@ -87,14 +116,12 @@ function extractOptimalPalette(
     const g = Math.round(bufG[i]);
     const b = Math.round(bufB[i]);
     samples.push([r, g, b]);
-    // Track unique colors via quantized key
     seen.add((r << 16) | (g << 8) | b);
   }
 
   const baseTransparent: PaletteColor = { index: 0, hex: '#000000', name: 'Transparent', rgb: [0, 0, 0] };
   if (samples.length === 0) return [baseTransparent];
 
-  // If image already has <= maxColors unique colors, return them directly!
   if (seen.size <= maxColors) {
     const uniq: [number, number, number][] = [];
     seen.forEach((key) => {
@@ -112,9 +139,7 @@ function extractOptimalPalette(
     ];
   }
 
-  // Farthest-point seeding for deterministic high-contrast palette (preserves eyes/accents)
   const centroids: [number, number, number][] = [];
-  // Pick darkest pixel first (outline / shadow anchor)
   let darkestIdx = 0;
   let minLuma = Infinity;
   for (let i = 0; i < samples.length; i++) {
@@ -145,9 +170,7 @@ function extractOptimalPalette(
     centroids.push([...samples[farthestIdx]]);
   }
 
-  // K-Means refinement (10 iterations)
   const k = centroids.length;
-  const assignments = new Int32Array(samples.length);
   for (let iter = 0; iter < 10; iter++) {
     const sumR = new Float64Array(k);
     const sumG = new Float64Array(k);
@@ -165,7 +188,6 @@ function extractOptimalPalette(
           bestC = c;
         }
       }
-      assignments[i] = bestC;
       sumR[bestC] += sr;
       sumG[bestC] += sg;
       sumB[bestC] += sb;
@@ -183,7 +205,6 @@ function extractOptimalPalette(
     }
   }
 
-  // Sort by luminance (darkest -> brightest) for tidy palette bar
   centroids.sort(
     (a, b) =>
       (0.299 * a[0] + 0.587 * a[1] + 0.114 * a[2]) -
@@ -213,14 +234,29 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string>('imported_image');
   const [loadedImg, setLoadedImg] = useState<HTMLImageElement | null>(null);
-  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [isDraggingFile, setIsDraggingFile] = useState<boolean>(false);
+
+  // Interactive Crop State
+  const [fitMode, setFitMode] = useState<'cover' | 'contain'>('cover');
+  const [cropZoom, setCropZoom] = useState<number>(1.0);
+  const [cropOffsetX, setCropOffsetX] = useState<number>(0);
+  const [cropOffsetY, setCropOffsetY] = useState<number>(0);
+  const [isDraggingCrop, setIsDraggingCrop] = useState<boolean>(false);
+  const cropDragStartRef = useRef<{ x: number; y: number; offX: number; offY: number }>({
+    x: 0,
+    y: 0,
+    offX: 0,
+    offY: 0,
+  });
+  const cropBoxRef = useRef<HTMLDivElement | null>(null);
+  const cropCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Conversion Options
   const [targetSize, setTargetSize] = useState<8 | 16 | 32 | 64>(
     ([8, 16, 32, 64].includes(currentSize) ? currentSize : 64) as 8 | 16 | 32 | 64
   );
   const [colorMode, setColorMode] = useState<ImportColorMode>('auto16');
-  const [fitMode, setFitMode] = useState<'cover' | 'contain'>('cover');
+  const [samplingMode, setSamplingMode] = useState<SamplingMode>('crisp');
   const [dithering, setDithering] = useState<boolean>(false);
   const [protectBlack, setProtectBlack] = useState<boolean>(true);
   const [removeBg, setRemoveBg] = useState<boolean>(true);
@@ -233,6 +269,12 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
   const [previewPalette, setPreviewPalette] = useState<PaletteColor[]>(palette);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const resetCrop = useCallback(() => {
+    setCropZoom(1.0);
+    setCropOffsetX(0);
+    setCropOffsetY(0);
+  }, []);
 
   useEffect(() => {
     if (isOpen && [8, 16, 32, 64].includes(currentSize)) {
@@ -256,6 +298,9 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
       img.onload = () => {
         setImageUrl(dataUrl);
         setLoadedImg(img);
+        setCropZoom(1.0);
+        setCropOffsetX(0);
+        setCropOffsetY(0);
       };
       img.src = dataUrl;
     };
@@ -282,7 +327,57 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
     return () => window.removeEventListener('paste', handlePaste);
   }, [isOpen, loadFile]);
 
-  // Run real-time pixelization whenever image or options change
+  // Native wheel zoom inside crop box
+  useEffect(() => {
+    const box = cropBoxRef.current;
+    if (!box || !loadedImg) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.15 : -0.15;
+      setCropZoom((z) => Math.max(0.5, Math.min(4.0, Number((z + delta).toFixed(2)))));
+    };
+    box.addEventListener('wheel', onWheel, { passive: false });
+    return () => box.removeEventListener('wheel', onWheel);
+  }, [loadedImg]);
+
+  // Draw interactive crop preview canvas (left box)
+  useEffect(() => {
+    const canvas = cropCanvasRef.current;
+    if (!canvas || !loadedImg) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dim = 224;
+    canvas.width = dim;
+    canvas.height = dim;
+
+    // Checkerboard background for out-of-bounds area
+    const check = 8;
+    for (let y = 0; y < dim; y += check) {
+      for (let x = 0; x < dim; x += check) {
+        ctx.fillStyle = ((x / check + y / check) % 2 === 0) ? '#0f172a' : '#1e293b';
+        ctx.fillRect(x, y, check, check);
+      }
+    }
+
+    drawCroppedToCanvas(ctx, loadedImg, dim, fitMode, cropZoom, cropOffsetX, cropOffsetY, true);
+
+    // Subtle Rule-of-Thirds crop guide overlay
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(dim / 3, 0);
+    ctx.lineTo(dim / 3, dim);
+    ctx.moveTo((dim * 2) / 3, 0);
+    ctx.lineTo((dim * 2) / 3, dim);
+    ctx.moveTo(0, dim / 3);
+    ctx.lineTo(dim, dim / 3);
+    ctx.moveTo(0, (dim * 2) / 3);
+    ctx.lineTo(dim, (dim * 2) / 3);
+    ctx.stroke();
+  }, [loadedImg, fitMode, cropZoom, cropOffsetX, cropOffsetY]);
+
+  // Run real-time pixelization whenever image, crop, or options change
   useEffect(() => {
     if (!loadedImg) {
       setPreviewGrid(null);
@@ -296,25 +391,16 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
     if (!ctx) return;
 
     ctx.clearRect(0, 0, targetSize, targetSize);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-
-    const iw = loadedImg.naturalWidth;
-    const ih = loadedImg.naturalHeight;
-
-    if (fitMode === 'cover') {
-      const minDim = Math.min(iw, ih);
-      const sx = (iw - minDim) / 2;
-      const sy = (ih - minDim) / 2;
-      ctx.drawImage(loadedImg, sx, sy, minDim, minDim, 0, 0, targetSize, targetSize);
-    } else {
-      const scale = Math.min(targetSize / iw, targetSize / ih);
-      const dw = iw * scale;
-      const dh = ih * scale;
-      const dx = (targetSize - dw) / 2;
-      const dy = (targetSize - dh) / 2;
-      ctx.drawImage(loadedImg, 0, 0, iw, ih, dx, dy, dw, dh);
-    }
+    drawCroppedToCanvas(
+      ctx,
+      loadedImg,
+      targetSize,
+      fitMode,
+      cropZoom,
+      cropOffsetX,
+      cropOffsetY,
+      samplingMode === 'smooth'
+    );
 
     const imgData = ctx.getImageData(0, 0, targetSize, targetSize);
     const data = imgData.data;
@@ -390,7 +476,6 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
       .fill(0)
       .map(() => Array(targetSize).fill(0));
 
-    // Mode: Full RGB (Unlimited true-color indexed palette)
     if (colorMode === 'fullrgb') {
       const dynamicPalette: PaletteColor[] = [
         { index: 0, hex: '#000000', name: 'Transparent', rgb: [0, 0, 0] },
@@ -423,7 +508,6 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
       return;
     }
 
-    // Determine target palette (current, auto16, or auto32)
     let activePalette = palette;
     if (colorMode === 'auto16') {
       activePalette = extractOptimalPalette(bufR, bufG, bufB, isTransparent, 15);
@@ -475,9 +559,25 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
 
     setPreviewPalette(activePalette);
     setPreviewGrid(grid);
-  }, [loadedImg, targetSize, colorMode, fitMode, dithering, protectBlack, removeBg, bgTolerance, brightness, contrast, palette]);
+  }, [
+    loadedImg,
+    targetSize,
+    colorMode,
+    samplingMode,
+    fitMode,
+    cropZoom,
+    cropOffsetX,
+    cropOffsetY,
+    dithering,
+    protectBlack,
+    removeBg,
+    bgTolerance,
+    brightness,
+    contrast,
+    palette,
+  ]);
 
-  // Draw pixelized preview canvas
+  // Draw pixelized preview canvas (right box)
   useEffect(() => {
     const canvas = previewCanvasRef.current;
     if (!canvas || !previewGrid) return;
@@ -508,6 +608,33 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
     }
   }, [previewGrid, targetSize, previewPalette]);
 
+  // Crop drag handlers
+  const handleCropMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingCrop(true);
+    cropDragStartRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      offX: cropOffsetX,
+      offY: cropOffsetY,
+    };
+  };
+
+  const handleCropMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!isDraggingCrop || !cropBoxRef.current) return;
+    const rect = cropBoxRef.current.getBoundingClientRect();
+    const dx = e.clientX - cropDragStartRef.current.x;
+    const dy = e.clientY - cropDragStartRef.current.y;
+    const nextX = cropDragStartRef.current.offX + (dx / rect.width) / cropZoom;
+    const nextY = cropDragStartRef.current.offY + (dy / rect.height) / cropZoom;
+    setCropOffsetX(Math.max(-1.5, Math.min(1.5, nextX)));
+    setCropOffsetY(Math.max(-1.5, Math.min(1.5, nextY)));
+  };
+
+  const handleCropMouseUp = () => {
+    setIsDraggingCrop(false);
+  };
+
   if (!isOpen) return null;
 
   const makeTraceConfig = (): TraceOverlayConfig | null => {
@@ -518,6 +645,9 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
       visible: true,
       fitMode,
       abovePixels: false,
+      cropZoom,
+      cropOffsetX,
+      cropOffsetY,
     };
   };
 
@@ -525,7 +655,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden my-4">
+      <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full shadow-2xl overflow-hidden my-4">
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
           <div className="flex items-center gap-2.5">
@@ -533,9 +663,9 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
               <ImageIcon className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-white">画像読み込み ＆ ドット絵変換スタジオ（RGB対応）</h2>
+              <h2 className="text-sm font-bold text-white">画像読み込み ＆ クロップ・ドット絵変換スタジオ</h2>
               <p className="text-[11px] text-slate-400">
-                最適16/32色の自動抽出・フルRGBドット化・下絵トレースに対応（Ctrl+V貼り付け可）
+                ドラッグ＆ホイールで自在に切り抜き・最適16/32色抽出・フルRGB対応（Ctrl+V貼り付け可）
               </p>
             </div>
           </div>
@@ -553,18 +683,18 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
           <div
             onDragOver={(e) => {
               e.preventDefault();
-              setIsDragging(true);
+              setIsDraggingFile(true);
             }}
-            onDragLeave={() => setIsDragging(false)}
+            onDragLeave={() => setIsDraggingFile(false)}
             onDrop={(e) => {
               e.preventDefault();
-              setIsDragging(false);
+              setIsDraggingFile(false);
               const file = e.dataTransfer.files?.[0];
               if (file) loadFile(file);
             }}
             onClick={() => fileInputRef.current?.click()}
-            className={`border-2 border-dashed rounded-xl p-3.5 text-center cursor-pointer transition-all ${
-              isDragging
+            className={`border-2 border-dashed rounded-xl p-3 text-center cursor-pointer transition-all ${
+              isDraggingFile
                 ? 'border-cyan-400 bg-cyan-500/10'
                 : imageUrl
                 ? 'border-slate-700 hover:border-cyan-500/60 bg-slate-950/60'
@@ -582,7 +712,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
               }}
             />
             <div className="flex flex-col items-center gap-1.5">
-              <Upload className={`w-5 h-5 ${isDragging ? 'text-cyan-300' : 'text-slate-400'}`} />
+              <Upload className={`w-5 h-5 ${isDraggingFile ? 'text-cyan-300' : 'text-slate-400'}`} />
               <p className="text-xs font-medium text-slate-200">
                 {imageUrl
                   ? `選択中: ${fileName}（クリックまたはドロップで別の画像に変更）`
@@ -596,22 +726,39 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
 
           {imageUrl && previewGrid && (
             <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-              {/* Left: Visual Comparison Preview */}
+              {/* Left: Interactive Cropper + Pixelized Preview */}
               <div className="md:col-span-6 space-y-3">
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex flex-col items-center">
-                    <span className="text-[10px] font-mono text-slate-400 mb-2">元画像 (Original)</span>
-                    <div className="w-full aspect-square bg-slate-900 rounded-lg overflow-hidden flex items-center justify-center border border-slate-800">
-                      <img
-                        src={imageUrl}
-                        alt="Original"
-                        className={`w-full h-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'}`}
+                  {/* Interactive Crop Box */}
+                  <div className="bg-slate-950 border border-amber-500/40 rounded-xl p-2.5 flex flex-col items-center">
+                    <span className="text-[10px] font-mono text-amber-300 mb-1.5 flex items-center gap-1">
+                      <Crop className="w-3 h-3" />
+                      切り抜き (ドラッグ＆ホイール)
+                    </span>
+                    <div
+                      ref={cropBoxRef}
+                      onMouseDown={handleCropMouseDown}
+                      onMouseMove={handleCropMouseMove}
+                      onMouseUp={handleCropMouseUp}
+                      onMouseLeave={handleCropMouseUp}
+                      className={`relative w-full aspect-square bg-slate-900 rounded-lg overflow-hidden border-2 border-amber-400/50 select-none ${
+                        isDraggingCrop ? 'cursor-grabbing' : 'cursor-grab'
+                      }`}
+                    >
+                      <canvas
+                        ref={cropCanvasRef}
+                        className="w-full h-full block pointer-events-none"
                       />
+                      <div className="absolute bottom-1 right-1 px-1.5 py-0.5 bg-slate-950/80 rounded text-[9px] font-mono text-amber-300 pointer-events-none flex items-center gap-0.5">
+                        <Move className="w-2.5 h-2.5" />
+                        {Math.round(cropZoom * 100)}%
+                      </div>
                     </div>
                   </div>
 
+                  {/* Pixelized Result */}
                   <div className="bg-slate-950 border border-cyan-500/40 rounded-xl p-2.5 flex flex-col items-center">
-                    <span className="text-[10px] font-mono text-cyan-300 mb-2">
+                    <span className="text-[10px] font-mono text-cyan-300 mb-1.5">
                       変換結果 ({targetSize}×{targetSize})
                     </span>
                     <div className="w-full aspect-square bg-slate-900 rounded-lg overflow-hidden flex items-center justify-center border border-slate-800">
@@ -620,6 +767,69 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                         className="pixelated w-full h-full object-contain"
                       />
                     </div>
+                  </div>
+                </div>
+
+                {/* Crop Zoom Slider & Fit Controls */}
+                <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-amber-300 flex items-center gap-1">
+                      <Crop className="w-3.5 h-3.5" />
+                      クロップ調整
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFitMode('cover');
+                          resetCrop();
+                        }}
+                        className={`px-2 py-0.5 rounded text-[10px] border transition-all ${
+                          fitMode === 'cover'
+                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-200 font-semibold'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        正方形クロップ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFitMode('contain');
+                          resetCrop();
+                        }}
+                        className={`px-2 py-0.5 rounded text-[10px] border transition-all ${
+                          fitMode === 'contain'
+                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-200 font-semibold'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        全体フィット
+                      </button>
+                      <button
+                        type="button"
+                        onClick={resetCrop}
+                        className="p-1 text-slate-400 hover:text-white bg-slate-900 border border-slate-800 rounded transition-colors"
+                        title="位置・ズームを中央リセット"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono text-slate-400 w-10">ズーム</span>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={4.0}
+                      step={0.05}
+                      value={cropZoom}
+                      onChange={(e) => setCropZoom(Number(e.target.value))}
+                      className="flex-1 accent-amber-400 h-1.5 bg-slate-800 rounded-lg cursor-pointer"
+                    />
+                    <span className="text-[10px] font-mono text-amber-300 w-10 text-right">
+                      {Math.round(cropZoom * 100)}%
+                    </span>
                   </div>
                 </div>
 
@@ -684,6 +894,37 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                   </div>
                 </div>
 
+                {/* Downsampling Mode (Crisp vs Smooth) */}
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">ドット縮小方式</label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSamplingMode('crisp')}
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border transition-all ${
+                        samplingMode === 'crisp'
+                          ? 'bg-rose-500/20 border-rose-500/60 text-rose-200 font-semibold'
+                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                      title="ボカシ無しで縮小。アニメ絵や線画の輪郭が灰色ににじまずパキッと出ます"
+                    >
+                      🔪 くっきり (アニメ・線画向け)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSamplingMode('smooth')}
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border transition-all ${
+                        samplingMode === 'smooth'
+                          ? 'bg-cyan-500/20 border-cyan-500/60 text-cyan-200 font-semibold'
+                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                      title="滑らかに補間して縮小。写真や3D・リアル画のグラデーション向け"
+                    >
+                      📷 なめらか (写真・3D向け)
+                    </button>
+                  </div>
+                </div>
+
                 {/* Target Size */}
                 <div>
                   <label className="block text-[11px] text-slate-400 mb-1">出力サイズ</label>
@@ -703,32 +944,6 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                       </button>
                     ))}
                   </div>
-                </div>
-
-                {/* Fit Mode */}
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setFitMode('cover')}
-                    className={`py-1 px-2 rounded-lg text-[11px] font-medium border transition-all ${
-                      fitMode === 'cover'
-                        ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-200'
-                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    正方形クロップ (Cover)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFitMode('contain')}
-                    className={`py-1 px-2 rounded-lg text-[11px] font-medium border transition-all ${
-                      fitMode === 'contain'
-                        ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-200'
-                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    全体フィット (Contain)
-                  </button>
                 </div>
 
                 {/* Checkboxes */}
