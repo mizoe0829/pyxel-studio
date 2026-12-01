@@ -824,20 +824,23 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
             className="pixelated block pointer-events-none"
           />
         </div>
+      </div>
 
-        {/* Floating Zoom/Coords HUD Badge */}
-        <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between pointer-events-none">
-          <div className="px-2 py-0.5 bg-slate-950/85 border border-slate-700/70 rounded text-[10px] font-mono text-slate-300 backdrop-blur-sm">
-            {hoverCell ? `X:${hoverCell.col}  Y:${hoverCell.row}` : `${size}×${size} px`}
-          </div>
-          <div className="px-2 py-0.5 bg-slate-950/85 border border-slate-700/70 rounded text-[10px] font-mono text-slate-400 backdrop-blur-sm">
-            {zoom > 1 ? `🔍 ${Math.round(zoom * 100)}% • Space+ドラッグで移動` : 'ホイールで拡大 / Spaceで移動'}
-          </div>
-        </div>
+      {/* Canvas Footer Status Bar (Outside Canvas - Zero Obstruction) */}
+      <div
+        style={{ width: VIEWPORT_SIZE }}
+        className="mt-1.5 flex items-center justify-between text-[10px] font-mono text-slate-400 px-1"
+      >
+        <span className="text-slate-300">
+          {hoverCell ? `X:${hoverCell.col}  Y:${hoverCell.row}` : `${size}×${size} px`}
+        </span>
+        <span>
+          {zoom > 1 ? `🔍 ${Math.round(zoom * 100)}% • Space+ドラッグで移動` : 'ホイール拡大 / Space移動'}
+        </span>
       </div>
 
       {/* Frame Switcher Bar */}
-      <div className="w-full mt-4 flex items-center justify-between bg-slate-950/60 p-2.5 rounded-xl border border-slate-800 flex-wrap gap-2">
+      <div className="w-full mt-3 flex items-center justify-between bg-slate-950/60 p-2.5 rounded-xl border border-slate-800 flex-wrap gap-2">
         <div className="flex items-center space-x-1.5">
           <span className="text-xs font-mono text-slate-400 mr-1">Frames:</span>
           {frames.map((_, idx) => (
