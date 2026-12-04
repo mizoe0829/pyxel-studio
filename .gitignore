@@ -21,6 +21,7 @@ ENV/
 # Storage & Runtime Data
 backend/data/*.json
 backend/data/*.db
+backend/data/*.joblib
 data/
 
 # Node / Frontend

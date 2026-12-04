@@ -25,7 +25,7 @@ export async function generateSprite(req: SpriteGenerateRequest): Promise<Sprite
     has_outline: true,
     seed: req.seed ?? null,
     generate_animation: req.generate_animation ?? true,
-    model_mode: req.model_mode || 'masterpiece',
+    model_mode: 'offline',
   };
 
   const res = await fetch(`${API_BASE}/sprite/generate`, {
@@ -35,35 +35,10 @@ export async function generateSprite(req: SpriteGenerateRequest): Promise<Sprite
   });
 
   if (!res.ok) {
-    if (res.status === 504) {
-      console.error(
-        '%c[Pyxel Studio] ❌ 504 Gateway Timeout: サーバーの応答制限時間を超過しました。',
-        'background: #7f1d1d; color: #fca5a5; padding: 4px 8px; border-radius: 4px; font-weight: bold;'
-      );
-    } else if (res.status === 429) {
-      console.warn(
-        '%c[Pyxel Studio] ⚠️ 429 Too Many Requests: リクエスト上限に達しました。時間を置いてください。',
-        'background: #78350f; color: #fef08a; padding: 4px 8px; border-radius: 4px; font-weight: bold;'
-      );
-    }
     throw new Error(`Failed to generate sprite: HTTP ${res.status}`);
   }
 
   const data = await res.json();
-
-  if (data.message) {
-    console.warn(
-      `%c[Pyxel Studio] ⚠️ 上限・混雑通知\n%c${data.message}\n%c使用エンジン: ${data.engine}`,
-      'background: #78350f; color: #fef08a; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 12px;',
-      'color: #fde047; font-weight: 500; font-size: 11px;',
-      'color: #a3e635; font-size: 11px;'
-    );
-  } else {
-    console.log(
-      `%c[Pyxel Studio] ✨ 生成完了: ${data.name} (Crafted by: ${data.engine || 'procedural'})`,
-      'background: #14532d; color: #bbf7d0; padding: 2px 6px; border-radius: 4px; font-size: 11px;'
-    );
-  }
   return {
     id: undefined,
     name: data.name,
@@ -73,7 +48,7 @@ export async function generateSprite(req: SpriteGenerateRequest): Promise<Sprite
     frames: data.frames,
     pyxel_image_code: data.pyxel_image_code,
     code_snippet: data.pyxel_image_code,
-    engine: data.engine,
+    engine: data.engine || 'local-procedural',
     message: data.message,
   };
 }
@@ -419,5 +394,89 @@ export async function renameSoundInLibrary(itemId: string, newName: string): Pro
     body: JSON.stringify({ name: newName })
   });
   return res.ok;
+}
+
+// --- Local Python Self-Learning ML API ---
+export interface MlStatus {
+  trained: boolean;
+  model_version: number;
+  validation_accuracy: number | null;
+  validation_f1: number | null;
+  user_pairs_count: number;
+  library_sprites_count: number;
+  total_patches: number;
+  trained_at: string | null;
+  train_duration_ms: number;
+  algorithm: string;
+}
+
+export interface MlPolishResult {
+  grid: number[][];
+  erased_count: number;
+  snapped_count: number;
+  outlined_count: number;
+  total_changed: number;
+  model_version: number;
+}
+
+export async function fetchMlStatus(): Promise<MlStatus> {
+  const res = await fetch(`${API_BASE}/ml/status`);
+  if (!res.ok) throw new Error('Failed to load ML status');
+  return res.json();
+}
+
+export async function recordMlEditPair(
+  beforeGrid: number[][],
+  afterGrid: number[][],
+  palette: PaletteColor[] | undefined,
+  spriteName: string
+): Promise<{ recorded: boolean; diff_pixels?: number; total_pairs: number }> {
+  const res = await fetch(`${API_BASE}/ml/sample`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      before_grid: beforeGrid,
+      after_grid: afterGrid,
+      palette: palette || null,
+      sprite_name: spriteName || 'sprite',
+    }),
+  });
+  if (!res.ok) throw new Error('Failed to record ML edit pair');
+  return res.json();
+}
+
+export async function trainMlModel(): Promise<MlStatus> {
+  const res = await fetch(`${API_BASE}/ml/train`, { method: 'POST' });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to train ML model');
+  }
+  return res.json();
+}
+
+export async function applyMlPolish(
+  grid: number[][],
+  palette: PaletteColor[] | undefined,
+  options: {
+    confidence: number;
+    enable_erase: boolean;
+    enable_snap: boolean;
+    enable_outline: boolean;
+  }
+): Promise<MlPolishResult> {
+  const res = await fetch(`${API_BASE}/ml/polish`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      grid,
+      palette: palette || null,
+      ...options,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to apply ML polish');
+  }
+  return res.json();
 }
 

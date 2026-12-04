@@ -11,7 +11,7 @@ class SpriteGenerateRequest(BaseModel):
     has_outline: bool = Field(True, description="Whether to generate dark outline")
     seed: Optional[int] = Field(None, description="Random seed for deterministic generation")
     generate_animation: bool = Field(True, description="Generate 4-frame walk/idle animation")
-    model_mode: Optional[str] = Field("masterpiece", description="Generation mode: 'masterpiece' (Gemini 3.8), 'fast' (Gemini Flash-Lite), or 'offline'")
+    model_mode: Optional[str] = Field("offline", description="Local procedural generation mode")
 
 class SpriteData(BaseModel):
     name: str = "sprite_0"
@@ -20,8 +20,8 @@ class SpriteData(BaseModel):
     frames: List[List[List[int]]] = Field(..., description="List of 2D grids (frame index -> row -> col color index)")
     palette: Optional[List[Dict[str, Any]]] = Field(None, description="Optional custom RGB palette list")
     pyxel_image_code: str = Field("", description="pyxel.image(0).set(...) Python code snippet")
-    engine: Optional[str] = Field("gemini-3.8", description="Engine used to craft the sprite")
-    message: Optional[str] = Field(None, description="Informational message or quota notice")
+    engine: Optional[str] = Field("local-procedural", description="Engine used to craft the sprite")
+    message: Optional[str] = Field(None, description="Informational message")
 
 class SoundGenerateRequest(BaseModel):
     preset: str = Field("jump", description="Preset: jump, laser, explosion, coin, powerup, hit, blip, random")
@@ -54,3 +54,17 @@ class ExportPngRequest(BaseModel):
 class ExportWavRequest(BaseModel):
     sound: SoundData
     sample_rate: int = Field(44100, description="Audio sample rate")
+
+class MlEditPairRequest(BaseModel):
+    before_grid: List[List[int]]
+    after_grid: List[List[int]]
+    palette: Optional[List[Dict[str, Any]]] = None
+    sprite_name: str = "sprite"
+
+class MlPolishRequest(BaseModel):
+    grid: List[List[int]]
+    palette: Optional[List[Dict[str, Any]]] = None
+    confidence: float = Field(0.72, ge=0.4, le=0.98)
+    enable_erase: bool = True
+    enable_snap: bool = True
+    enable_outline: bool = False

@@ -61,7 +61,7 @@ def steer_sprite_request(req: SpriteGenerateRequest) -> SpriteGenerateRequest:
     return req
 
 def steer_sound_request(req: SoundGenerateRequest) -> SoundGenerateRequest:
-    """Refines SoundGenerateRequest using heuristic keyword map or AI if needed"""
+    """Refines SoundGenerateRequest using fast local heuristic keyword map"""
     if not req.prompt:
         return req
 
@@ -71,17 +71,5 @@ def steer_sound_request(req: SoundGenerateRequest) -> SoundGenerateRequest:
             if val in ["jump", "laser", "explosion", "coin", "powerup", "hit"]:
                 req.preset = val
                 return req
-
-    # Fallback to AI sound analysis only if keyword not matched
-    try:
-        from app.services.gemini_service import analyze_sound_prompt_with_gemini
-        gemini_data = analyze_sound_prompt_with_gemini(req.prompt)
-        if gemini_data:
-            if "preset" in gemini_data and gemini_data["preset"] in ["jump", "laser", "explosion", "coin", "powerup", "hit", "blip", "random"]:
-                req.preset = gemini_data["preset"]
-            if "speed" in gemini_data and isinstance(gemini_data["speed"], int):
-                req.speed = gemini_data["speed"]
-    except Exception as e:
-        logger.warning(f"Sound steer error: {e}")
 
     return req

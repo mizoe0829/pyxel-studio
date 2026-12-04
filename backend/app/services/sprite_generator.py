@@ -686,46 +686,18 @@ def generate_sprite(req: SpriteGenerateRequest) -> SpriteData:
     rng = random.Random(req.seed if req.seed is not None else random.randint(0, 9999999))
     theme_colors = THEMES.get(req.theme.lower(), THEMES["default"])
 
-    base_grid: Optional[List[List[int]]] = None
-    engine_used = "retro-procedural"
+    engine_used = "local-procedural"
     status_msg = None
 
-    # 1. Try Gemini direct pixel art generator if prompt is provided
-    if req.prompt and getattr(req, "model_mode", "masterpiece") != "offline":
-        try:
-            from app.services.gemini_service import generate_pixel_art_with_gemini
-            res = generate_pixel_art_with_gemini(
-                prompt=req.prompt,
-                size=req.size,
-                archetype=req.archetype.lower(),
-                model_mode=getattr(req, "model_mode", "masterpiece")
-            )
-            if res:
-                gemini_grid, model_name, notice = res
-                if gemini_grid and len(gemini_grid) == req.size:
-                    base_grid = gemini_grid
-                    engine_used = model_name
-                    status_msg = notice
-                    logger.info(f"Using Gemini-generated direct pixel art ({engine_used}) for '{req.prompt}'")
-        except Exception as e:
-            logger.warning(f"Gemini direct pixel generation skipped/failed: {e}")
-
-    # 2. Master Retro Pixel Art Engine
-    if base_grid is None:
-        if req.prompt and getattr(req, "model_mode", "masterpiece") != "offline":
-            status_msg = "Google APIが一時混雑（503）中のため、高品質マスターピースエンジンで生成しました。"
-            engine_used = "master-retro-engine"
-            print(f"[PYXEL-CONSOLE] ℹ️ API混雑のため、マスターピースエンジンで高品質スプライトを生成しました。", flush=True)
-
-        base_grid = generate_base_grid(
-            size=req.size,
-            archetype=req.archetype.lower(),
-            theme_colors=theme_colors,
-            density=req.density,
-            symmetry=req.symmetry,
-            rng=rng,
-            prompt=req.prompt or ""
-        )
+    base_grid = generate_base_grid(
+        size=req.size,
+        archetype=req.archetype.lower(),
+        theme_colors=theme_colors,
+        density=req.density,
+        symmetry=req.symmetry,
+        rng=rng,
+        prompt=req.prompt or ""
+    )
 
     # 3. Outline addition (if not already cleanly outlined)
     if req.has_outline:

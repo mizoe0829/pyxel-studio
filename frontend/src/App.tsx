@@ -4,13 +4,24 @@ import { PaletteBar } from './components/sprite/PaletteBar';
 import { PixelCanvas, TraceOverlayConfig } from './components/sprite/PixelCanvas';
 import { ImageImportModal } from './components/sprite/ImageImportModal';
 import { AnimationPreview } from './components/sprite/AnimationPreview';
-import { GeneratorControls } from './components/sprite/GeneratorControls';
+import { MlStudioPanel } from './components/sprite/MlStudioPanel';
 import { SoundStudio } from './components/sound/SoundStudio';
 import { CodeSnippetsView } from './components/export/CodeSnippetsView';
 import { ExportModal } from './components/export/ExportModal';
 import { LibraryView } from './components/library/LibraryView';
 import { SpriteData, SoundData, SpriteGenerateRequest, PaletteColor } from './types/pyxel';
-import { generateSprite, generateSound, saveSpriteToLibrary, saveSoundToLibrary } from './services/api';
+import {
+  generateSprite,
+  generateSound,
+  saveSpriteToLibrary,
+  saveSoundToLibrary,
+  fetchMlStatus,
+  recordMlEditPair,
+  trainMlModel,
+  applyMlPolish,
+  MlStatus,
+  MlPolishResult,
+} from './services/api';
 import { createInitialFrames, PALETTE_PRESETS, PYXEL_PALETTE } from './utils/pyxelConstants';
 
 export const App: React.FC = () => {
@@ -96,6 +107,22 @@ export const App: React.FC = () => {
   // Sound State
   const [sound, setSound] = useState<SoundData | null>(null);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
+
+  // Local Python Self-Learning ML State
+  const [mlStatus, setMlStatus] = useState<MlStatus | null>(null);
+  const [isTrainingMl, setIsTrainingMl] = useState<boolean>(false);
+  const [isPolishingMl, setIsPolishingMl] = useState<boolean>(false);
+  const [lastPolishResult, setLastPolishResult] = useState<MlPolishResult | null>(null);
+  const [beforeEditSnapshot, setBeforeEditSnapshot] = useState<{
+    grid: number[][];
+    palette: PaletteColor[];
+    size: number;
+  } | null>(null);
+
+  // Load initial ML status on mount
+  useEffect(() => {
+    fetchMlStatus().then(setMlStatus).catch(() => {});
+  }, []);
 
   // Initial generation on first load
   useEffect(() => {
@@ -319,9 +346,130 @@ export const App: React.FC = () => {
       engine: extractedPalette ? `画像取込 (${extractedPalette.length - 1}色RGB)` : '画像取込 (Image-to-Pixel)',
       message: undefined,
     });
+    // Auto-capture raw imported pixels as "Before" snapshot for self-learning when user polishes & saves!
+    setBeforeEditSnapshot({
+      grid: grid.map((row) => [...row]),
+      palette: activePal.map((c) => ({ ...c, rgb: [...c.rgb] as [number, number, number] })),
+      size: targetSize,
+    });
+    setLastPolishResult(null);
     if (alsoTrace) {
       setTraceOverlay(alsoTrace);
     }
+  };
+
+  // --- Local ML & Precision Transform Handlers ---
+  const handleTrainMl = async () => {
+    setIsTrainingMl(true);
+    setBannerNotice(null);
+    try {
+      const updated = await trainMlModel();
+      setMlStatus(updated);
+      setBannerNotice(
+        `ローカルMLモデル v${updated.model_version} の学習が完了しました！（検証精度: ${updated.validation_accuracy}% / ${updated.total_patches.toLocaleString()}パッチ / ${updated.train_duration_ms}ms）`
+      );
+    } catch (err: any) {
+      alert(`学習に失敗しました: ${err?.message || err}`);
+    } finally {
+      setIsTrainingMl(false);
+    }
+  };
+
+  const handleApplyMlPolish = async (opts: {
+    confidence: number;
+    enable_erase: boolean;
+    enable_snap: boolean;
+    enable_outline: boolean;
+  }) => {
+    if (!sprite) return;
+    const currentGrid = sprite.frames[currentFrameIdx];
+    if (!currentGrid) return;
+    setIsPolishingMl(true);
+    try {
+      const res = await applyMlPolish(currentGrid, currentPalette, opts);
+      setLastPolishResult(res);
+      if (res.total_changed > 0) {
+        handleUpdateFrame(currentFrameIdx, res.grid);
+      }
+      // Refresh ML status (in case auto-bootstrap training ran on first polish)
+      fetchMlStatus().then(setMlStatus).catch(() => {});
+    } catch (err: any) {
+      alert(`自動仕上げに失敗しました: ${err?.message || err}`);
+    } finally {
+      setIsPolishingMl(false);
+    }
+  };
+
+  const handleCaptureBeforeSnapshot = () => {
+    if (!sprite) return;
+    const g = sprite.frames[currentFrameIdx];
+    if (!g) return;
+    setBeforeEditSnapshot({
+      grid: g.map((row) => [...row]),
+      palette: currentPalette.map((c) => ({ ...c, rgb: [...c.rgb] as [number, number, number] })),
+      size: sprite.size,
+    });
+    setBannerNotice('現在のキャンバスを「手直し前 (Before)」として記憶しました。修正後に保存すると差分を学習データへ自動登録します。');
+  };
+
+  const handleShiftCanvas = (dx: number, dy: number) => {
+    if (!sprite) return;
+    const s = sprite.size;
+    const g = sprite.frames[currentFrameIdx];
+    if (!g) return;
+    const next = Array(s)
+      .fill(0)
+      .map((_, r) =>
+        Array(s)
+          .fill(0)
+          .map((__, c) => {
+            const sr = r - dy;
+            const sc = c - dx;
+            return sr >= 0 && sr < s && sc >= 0 && sc < s ? g[sr][sc] : 0;
+          })
+      );
+    handleUpdateFrame(currentFrameIdx, next);
+  };
+
+  const handleFlipCanvas = (axis: 'h' | 'v') => {
+    if (!sprite) return;
+    const g = sprite.frames[currentFrameIdx];
+    if (!g) return;
+    const next =
+      axis === 'h'
+        ? g.map((row) => [...row].reverse())
+        : [...g].reverse().map((row) => [...row]);
+    handleUpdateFrame(currentFrameIdx, next);
+  };
+
+  const handleManualAutoOutline = () => {
+    if (!sprite) return;
+    const s = sprite.size;
+    const g = sprite.frames[currentFrameIdx];
+    if (!g) return;
+    const outlineColor = selectedColorIndex === 0 ? 1 : selectedColorIndex;
+    const next = g.map((row) => [...row]);
+    const dirs = [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+    ];
+    for (let r = 0; r < s; r++) {
+      for (let c = 0; c < s; c++) {
+        if (g[r][c] === 0) {
+          const touchesOpaque = dirs.some(([dr, dc]) => {
+            const nr = r + dr;
+            const nc = c + dc;
+            return nr >= 0 && nr < s && nc >= 0 && nc < s && g[nr][nc] !== 0;
+          });
+          if (touchesOpaque) {
+            next[r][c] = outlineColor;
+          }
+        }
+      }
+    }
+    handleUpdateFrame(currentFrameIdx, next);
   };
 
   // Image Import -> Trace Overlay Only Handler
@@ -343,13 +491,13 @@ export const App: React.FC = () => {
 
       {/* Main Content Area */}
       <main className="flex-1 p-4 md:p-6 max-w-7xl mx-auto w-full">
-        {/* Quota / Status Notice Banner */}
+        {/* Status / ML Notice Banner */}
         {bannerNotice && (
-          <div className="mb-4 p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-300 text-xs flex items-center justify-between shadow-lg">
-            <span>⚠️ {bannerNotice}</span>
+          <div className="mb-4 p-3 bg-cyan-500/10 border border-cyan-500/30 rounded-xl text-cyan-200 text-xs flex items-center justify-between shadow-lg">
+            <span>🧠 {bannerNotice}</span>
             <button
               onClick={() => setBannerNotice(null)}
-              className="text-amber-400 hover:text-white ml-2 text-sm font-bold"
+              className="text-cyan-400 hover:text-white ml-2 text-sm font-bold"
             >
               ✕
             </button>
@@ -388,11 +536,22 @@ export const App: React.FC = () => {
 
             {/* Studio Workspace: Left (Generator) / Center (Editor) / Right (Preview) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left Column: Procedural Generator Controls */}
+              {/* Left Column: Local Self-Learning ML Studio */}
               <div className="lg:col-span-4 space-y-4">
-                <GeneratorControls
-                  onGenerate={handleGenerateSprite}
-                  isLoading={isGeneratingSprite}
+                <MlStudioPanel
+                  mlStatus={mlStatus}
+                  isTraining={isTrainingMl}
+                  isPolishing={isPolishingMl}
+                  hasBeforeSnapshot={Boolean(beforeEditSnapshot)}
+                  lastPolishResult={lastPolishResult}
+                  onTrainModel={handleTrainMl}
+                  onApplyPolish={handleApplyMlPolish}
+                  onCaptureBeforeSnapshot={handleCaptureBeforeSnapshot}
+                  onShiftCanvas={handleShiftCanvas}
+                  onFlipCanvas={handleFlipCanvas}
+                  onAutoOutline={handleManualAutoOutline}
+                  onGenerateTemplate={handleGenerateSprite}
+                  isGeneratingTemplate={isGeneratingSprite}
                 />
               </div>
 
@@ -413,6 +572,35 @@ export const App: React.FC = () => {
                     if (!sprite) return;
                     const saved = await saveSpriteToLibrary({ ...sprite, palette: currentPalette });
                     setSprite((prev) => (prev ? { ...prev, id: saved.id } : prev));
+
+                    // If a "Before" snapshot exists with matching dimensions and actual edits, auto-record ML training pair!
+                    const afterGrid = sprite.frames[currentFrameIdx];
+                    if (beforeEditSnapshot && afterGrid && beforeEditSnapshot.size === sprite.size) {
+                      try {
+                        const rec = await recordMlEditPair(
+                          beforeEditSnapshot.grid,
+                          afterGrid,
+                          currentPalette,
+                          sprite.name || 'sprite'
+                        );
+                        if (rec.recorded) {
+                          setBannerNotice(
+                            `手直し差分（${rec.diff_pixels}px）を自己学習データセットへ自動登録しました！（計 ${rec.total_pairs} ペア）`
+                          );
+                        }
+                        // Refresh snapshot to newly saved state & update ML counts
+                        setBeforeEditSnapshot({
+                          grid: afterGrid.map((row) => [...row]),
+                          palette: currentPalette.map((c) => ({ ...c, rgb: [...c.rgb] as [number, number, number] })),
+                          size: sprite.size,
+                        });
+                        fetchMlStatus().then(setMlStatus).catch(() => {});
+                      } catch {
+                        // Non-blocking ML telemetry failure
+                      }
+                    } else {
+                      fetchMlStatus().then(setMlStatus).catch(() => {});
+                    }
                   }}
                   isSavedInLibrary={Boolean(sprite.id)}
                   onResizeCanvas={handleResizeCanvas}
@@ -450,6 +638,7 @@ export const App: React.FC = () => {
           <LibraryView
             onLoadSprite={(savedSp) => {
               setSprite(savedSp);
+              const palToUse = savedSp.palette && savedSp.palette.length > 0 ? savedSp.palette : PYXEL_PALETTE;
               if (savedSp.palette && savedSp.palette.length > 0) {
                 setCustomPalette(savedSp.palette);
                 setPaletteId('custom');
@@ -457,6 +646,15 @@ export const App: React.FC = () => {
               } else {
                 setPaletteId('pyxel');
               }
+              if (savedSp.frames && savedSp.frames[0]) {
+                setBeforeEditSnapshot({
+                  grid: savedSp.frames[0].map((row) => [...row]),
+                  palette: palToUse.map((c) => ({ ...c, rgb: [...c.rgb] as [number, number, number] })),
+                  size: savedSp.size,
+                });
+              }
+              setLastPolishResult(null);
+              setCurrentFrameIdx(0);
               setActiveTab('sprite');
             }}
             onLoadSound={(savedSnd) => {

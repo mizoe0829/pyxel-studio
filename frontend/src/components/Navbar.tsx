@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, Sparkles, Volume2, Image as ImageIcon, Code2, FolderArchive } from 'lucide-react';
+import { Download, Brain, Volume2, Image as ImageIcon, Code2, FolderArchive } from 'lucide-react';
 
 interface NavbarProps {
   activeTab: 'sprite' | 'sound' | 'library' | 'export';
@@ -28,13 +28,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/10 border border-rose-500/30 text-rose-300 font-sans font-medium">
                 Retro Engine
               </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 font-sans font-medium hidden sm:flex items-center gap-1">
-                <Sparkles className="w-2.5 h-2.5 text-amber-400" />
-                Gemini AI
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 font-sans font-medium hidden sm:flex items-center gap-1">
+                <Brain className="w-2.5 h-2.5 text-cyan-400" />
+                Local ML (Python)
               </span>
             </h1>
             <p className="text-xs text-slate-400 font-sans hidden sm:block">
-              Procedural Sprite & PSG Sound Generator for Pyxel
+              Self-Learning Pixel Art & PSG Sound Studio
             </p>
           </div>
         </div>

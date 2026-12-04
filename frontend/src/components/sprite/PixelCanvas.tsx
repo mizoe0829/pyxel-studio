@@ -187,6 +187,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
   }, [traceOverlay?.url]);
 
   // Initialize history when currentFrame or size changes externally
+  const isInternalHistoryOpRef = useRef<boolean>(false);
   useEffect(() => {
     setHistory([JSON.parse(JSON.stringify(currentGrid))]);
     setHistoryStep(0);
@@ -202,8 +203,23 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
     });
   }, [historyStep]);
 
+  // Capture external mutations (e.g. Auto-Polish, Shift, Flip, Auto-Outline) into Undo stack
+  useEffect(() => {
+    if (isDrawing) return;
+    if (isInternalHistoryOpRef.current) {
+      isInternalHistoryOpRef.current = false;
+      return;
+    }
+    const top = history[historyStep];
+    if (!top || top.length !== currentGrid.length) return;
+    if (JSON.stringify(top) !== JSON.stringify(currentGrid)) {
+      pushHistory(currentGrid);
+    }
+  }, [currentGrid, isDrawing, history, historyStep, pushHistory]);
+
   const undo = useCallback(() => {
     if (historyStep > 0) {
+      isInternalHistoryOpRef.current = true;
       const prevGrid = JSON.parse(JSON.stringify(history[historyStep - 1]));
       setHistoryStep(historyStep - 1);
       onUpdateFrame(currentFrameIdx, prevGrid);
@@ -212,6 +228,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
 
   const redo = useCallback(() => {
     if (historyStep < history.length - 1) {
+      isInternalHistoryOpRef.current = true;
       const nextGrid = JSON.parse(JSON.stringify(history[historyStep + 1]));
       setHistoryStep(historyStep + 1);
       onUpdateFrame(currentFrameIdx, nextGrid);

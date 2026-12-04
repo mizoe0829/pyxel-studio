@@ -12,11 +12,18 @@ from app.core.palette import PYXEL_PALETTE
 from app.models.schemas import (
     SpriteGenerateRequest, SpriteData,
     SoundGenerateRequest, SoundData,
-    PyxresExportRequest, ExportPngRequest, ExportWavRequest
+    PyxresExportRequest, ExportPngRequest, ExportWavRequest,
+    MlEditPairRequest, MlPolishRequest
 )
 from app.services.sprite_generator import generate_sprite
 from app.services.sound_generator import generate_sound, synthesize_wav_bytes
 from app.services.prompt_mapper import steer_sprite_request, steer_sound_request
+from app.services.ml_polish_service import (
+    get_ml_status,
+    record_edit_pair,
+    train_polish_model,
+    apply_auto_polish,
+)
 from app.services.pyxres_exporter import (
     generate_pyxel_resource_zip,
     generate_png_spritesheet,
@@ -41,22 +48,61 @@ app.add_middleware(
 
 @app.get("/api/health")
 def health_check():
-    from app.core.config import settings
+    ml_meta = get_ml_status()
     return {
         "status": "ok",
         "service": "pyxel-studio-api",
-        "version": "1.0.0",
-        "gemini_active": settings.has_gemini_key,
-        "gemini_model": settings.GEMINI_MODEL if settings.has_gemini_key else None
+        "version": "2.0.0",
+        "local_ml_trained": ml_meta.get("trained", False),
+        "local_ml_version": ml_meta.get("model_version", 0),
     }
 
 @app.get("/api/config")
 def get_config():
-    from app.core.config import settings
     return {
-        "gemini_active": settings.has_gemini_key,
-        "gemini_model": settings.GEMINI_MODEL if settings.has_gemini_key else None
+        "mode": "local-ml",
+        "ml_status": get_ml_status(),
     }
+
+# --- Local Self-Learning ML Endpoints ---
+@app.get("/api/ml/status")
+def api_ml_status():
+    """Returns current local self-learning Auto-Polish ML status & metrics"""
+    return get_ml_status()
+
+@app.post("/api/ml/sample")
+def api_ml_record_sample(req: MlEditPairRequest):
+    """Records a real (Before -> After) user edit pair for personalized training"""
+    return record_edit_pair(
+        before_grid=req.before_grid,
+        after_grid=req.after_grid,
+        palette=req.palette,
+        sprite_name=req.sprite_name,
+    )
+
+@app.post("/api/ml/train")
+async def api_ml_train():
+    """Trains/retrains the local Python Auto-Polish classifier on library + user edit pairs"""
+    try:
+        return await asyncio.to_thread(train_polish_model)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+@app.post("/api/ml/polish")
+async def api_ml_polish(req: MlPolishRequest):
+    """Applies the trained local Auto-Polish ML model to clean up a pixel grid"""
+    try:
+        return await asyncio.to_thread(
+            apply_auto_polish,
+            req.grid,
+            req.palette,
+            req.confidence,
+            req.enable_erase,
+            req.enable_snap,
+            req.enable_outline,
+        )
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=str(ex))
 
 @app.get("/api/palette")
 def get_palette():
