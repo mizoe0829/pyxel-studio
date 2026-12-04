@@ -49,7 +49,8 @@ interface PixelCanvasProps {
   onChangeFrameIdx: (idx: number) => void;
   onClearFrame: (frameIdx: number) => void;
   onDuplicateFrame: (fromIdx: number, toIdx: number) => void;
-  onSaveToLibrary?: () => void;
+  onSaveToLibrary?: () => void | Promise<void>;
+  isSavedInLibrary?: boolean;
   onResizeCanvas?: (newSize: 8 | 16 | 32 | 64) => void;
   onNewBlankCanvas?: () => void;
   onOpenImageImport?: () => void;
@@ -74,6 +75,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
   onClearFrame,
   onDuplicateFrame,
   onSaveToLibrary,
+  isSavedInLibrary = false,
   onResizeCanvas,
   onNewBlankCanvas,
   onOpenImageImport,
@@ -89,7 +91,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
   const [symmetry, setSymmetry] = useState<boolean>(true);
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [isDrawing, setIsDrawing] = useState<boolean>(false);
-  const [saveToast, setSaveToast] = useState<boolean>(false);
+  const [saveToast, setSaveToast] = useState<'new' | 'overwrite' | null>(null);
   const [hoverCell, setHoverCell] = useState<{ row: number; col: number } | null>(null);
 
   // Zoom & Pan State
@@ -862,19 +864,30 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
         <div className="flex items-center space-x-2">
           {onSaveToLibrary && (
             <button
-              onClick={() => {
-                onSaveToLibrary();
-                setSaveToast(true);
-                setTimeout(() => setSaveToast(false), 2000);
+              onClick={async () => {
+                const wasOverwrite = isSavedInLibrary;
+                await onSaveToLibrary();
+                setSaveToast(wasOverwrite ? 'overwrite' : 'new');
+                setTimeout(() => setSaveToast(null), 2000);
               }}
               className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold border transition-all ${
                 saveToast
                   ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-sm'
+                  : isSavedInLibrary
+                  ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/40'
                   : 'bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border-cyan-500/30'
               }`}
-              title="保管庫に保存する"
+              title={isSavedInLibrary ? '同じIDの保管データを上書き更新します' : '保管庫へ新規保存します'}
             >
-              <span>{saveToast ? '✓ 保管しました！' : '⭐ 保管庫に保存'}</span>
+              <span>
+                {saveToast === 'overwrite'
+                  ? '✓ 上書き保存しました！'
+                  : saveToast === 'new'
+                  ? '✓ 保管しました！'
+                  : isSavedInLibrary
+                  ? '💾 上書き保存'
+                  : '⭐ 保管庫に保存'}
+              </span>
             </button>
           )}
           <button

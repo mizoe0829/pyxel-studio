@@ -121,7 +121,7 @@ export const App: React.FC = () => {
         console.warn('Initial generation fallback:', err);
         // Fallback placeholder frames if backend starting up
         setSprite({
-          id: 'default',
+          id: undefined,
           name: 'hero_sprite',
           archetype: 'character',
           theme: 'classic',
@@ -195,6 +195,7 @@ export const App: React.FC = () => {
     ];
     setSprite({
       ...sprite,
+      id: undefined,
       name: 'my_pixel_art',
       engine: '手描き (Handcrafted)',
       frames: blankFrames,
@@ -308,6 +309,7 @@ export const App: React.FC = () => {
 
     setSprite({
       ...sprite,
+      id: undefined,
       name: fileName || sprite.name,
       size: targetSize,
       width: targetSize,
@@ -407,9 +409,12 @@ export const App: React.FC = () => {
                   onChangeFrameIdx={setCurrentFrameIdx}
                   onClearFrame={handleClearFrame}
                   onDuplicateFrame={handleDuplicateFrame}
-                  onSaveToLibrary={() => {
-                    if (sprite) saveSpriteToLibrary({ ...sprite, palette: currentPalette });
+                  onSaveToLibrary={async () => {
+                    if (!sprite) return;
+                    const saved = await saveSpriteToLibrary({ ...sprite, palette: currentPalette });
+                    setSprite((prev) => (prev ? { ...prev, id: saved.id } : prev));
                   }}
+                  isSavedInLibrary={Boolean(sprite.id)}
                   onResizeCanvas={handleResizeCanvas}
                   onNewBlankCanvas={handleNewBlankCanvas}
                   onOpenImageImport={() => setIsImageImportOpen(true)}
@@ -434,8 +439,9 @@ export const App: React.FC = () => {
           <SoundStudio
             currentSound={sound}
             onUpdateSound={setSound}
-            onSaveToLibrary={(snd) => {
-              saveSoundToLibrary(snd);
+            onSaveToLibrary={async (snd) => {
+              const saved = await saveSoundToLibrary(snd);
+              setSound((prev) => (prev ? { ...prev, id: saved.id } : prev));
             }}
           />
         )}

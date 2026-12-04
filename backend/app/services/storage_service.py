@@ -96,7 +96,31 @@ def get_saved_sprites() -> List[Dict[str, Any]]:
 
 def save_sprite_to_library(sprite: Dict[str, Any]) -> Dict[str, Any]:
     lib = load_library()
-    # Always assign a new unique ID on save so previous masterpieces are never overwritten!
+    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    incoming_id = sprite.get("id")
+
+    # Overwrite in place if an existing entry matches incoming_id
+    if incoming_id:
+        for idx, existing in enumerate(lib["sprites"]):
+            if existing.get("id") == incoming_id:
+                updated_item = {
+                    **existing,
+                    "id": incoming_id,
+                    "name": sprite.get("name", existing.get("name", "sprite")),
+                    "archetype": sprite.get("archetype", existing.get("archetype", "character")),
+                    "theme": sprite.get("theme", existing.get("theme", "classic")),
+                    "size": sprite.get("size", len(sprite.get("frames", [[]])[0])),
+                    "frames": sprite.get("frames", []),
+                    "palette": sprite.get("palette"),
+                    "pyxel_image_code": sprite.get("pyxel_image_code", existing.get("pyxel_image_code", "")),
+                    "created_at": existing.get("created_at", now_str),
+                    "updated_at": now_str,
+                }
+                lib["sprites"][idx] = updated_item
+                save_library(lib)
+                return updated_item
+
+    # Otherwise create a new entry with a fresh unique ID
     item_id = f"sp_{uuid.uuid4().hex[:8]}"
     item = {
         "id": item_id,
@@ -107,9 +131,9 @@ def save_sprite_to_library(sprite: Dict[str, Any]) -> Dict[str, Any]:
         "frames": sprite.get("frames", []),
         "palette": sprite.get("palette"),
         "pyxel_image_code": sprite.get("pyxel_image_code", ""),
-        "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "created_at": now_str,
     }
-    
+
     # Prepend as newest entry
     lib["sprites"].insert(0, item)
     save_library(lib)
@@ -140,7 +164,31 @@ def get_saved_sounds() -> List[Dict[str, Any]]:
 
 def save_sound_to_library(sound: Dict[str, Any]) -> Dict[str, Any]:
     lib = load_library()
-    # Always assign a new unique ID on save
+    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    incoming_id = sound.get("id")
+
+    # Overwrite in place if an existing sound matches incoming_id
+    if incoming_id:
+        for idx, existing in enumerate(lib["sounds"]):
+            if existing.get("id") == incoming_id:
+                updated_item = {
+                    **existing,
+                    "id": incoming_id,
+                    "name": sound.get("name", existing.get("name", "sound")),
+                    "preset": sound.get("preset", existing.get("preset", "sfx")),
+                    "notes": sound.get("notes", ""),
+                    "tones": sound.get("tones", ""),
+                    "volumes": sound.get("volumes", ""),
+                    "effects": sound.get("effects", ""),
+                    "speed": sound.get("speed", 4),
+                    "pyxel_code": sound.get("pyxel_code", existing.get("pyxel_code", "")),
+                    "created_at": existing.get("created_at", now_str),
+                    "updated_at": now_str,
+                }
+                lib["sounds"][idx] = updated_item
+                save_library(lib)
+                return updated_item
+
     item_id = f"snd_{uuid.uuid4().hex[:8]}"
     item = {
         "id": item_id,
@@ -152,9 +200,9 @@ def save_sound_to_library(sound: Dict[str, Any]) -> Dict[str, Any]:
         "effects": sound.get("effects", ""),
         "speed": sound.get("speed", 4),
         "pyxel_code": sound.get("pyxel_code", ""),
-        "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "created_at": now_str,
     }
-    
+
     lib["sounds"].insert(0, item)
     save_library(lib)
     return item

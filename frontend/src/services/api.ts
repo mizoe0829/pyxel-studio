@@ -65,7 +65,7 @@ export async function generateSprite(req: SpriteGenerateRequest): Promise<Sprite
     );
   }
   return {
-    id: data.name,
+    id: undefined,
     name: data.name,
     width: data.width || 16,
     height: data.height || 16,
@@ -94,7 +94,7 @@ export async function generateSound(req: SoundGenerateRequest): Promise<SoundDat
   if (!res.ok) throw new Error('Failed to generate sound');
   const data = await res.json();
   return {
-    id: data.name,
+    id: undefined,
     name: data.name,
     preset: req.preset,
     notes: data.notes,
