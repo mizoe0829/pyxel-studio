@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Pencil } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { PaletteBar } from './components/sprite/PaletteBar';
 import { PixelCanvas, TraceOverlayConfig } from './components/sprite/PixelCanvas';
@@ -101,6 +102,7 @@ export const App: React.FC = () => {
 
   // Sprite State
   const [sprite, setSprite] = useState<SpriteData | null>(null);
+  const [isSpriteNameEdited, setIsSpriteNameEdited] = useState<boolean>(false);
   const [currentFrameIdx, setCurrentFrameIdx] = useState<number>(0);
   const [selectedColorIndex, setSelectedColorIndex] = useState<number>(8); // Default Red
   const [isGeneratingSprite, setIsGeneratingSprite] = useState<boolean>(false);
@@ -243,6 +245,7 @@ export const App: React.FC = () => {
     try {
       const result = await generateSprite(req);
       setSprite(result);
+      setIsSpriteNameEdited(false);
       setCurrentFrameIdx(0);
       if (result.message) {
         setBannerNotice(result.message);
@@ -293,6 +296,7 @@ export const App: React.FC = () => {
       frames: blankFrames,
       message: undefined,
     });
+    setIsSpriteNameEdited(false);
     setCurrentFrameIdx(0);
   };
 
@@ -411,6 +415,7 @@ export const App: React.FC = () => {
       engine: extractedPalette ? `画像取込 (${extractedPalette.length - 1}色RGB)` : '画像取込 (Image-to-Pixel)',
       message: undefined,
     });
+    setIsSpriteNameEdited(false);
     // Auto-capture raw imported pixels as "Before" snapshot for self-learning when user polishes & saves!
     setBeforeEditSnapshot({
       grid: grid.map((row) => [...row]),
@@ -582,21 +587,38 @@ export const App: React.FC = () => {
                 onUpdatePaletteColor={handleUpdatePaletteColor}
                 onAddCustomColor={handleAddCustomColor}
               />
-              {sprite.engine && (
-                <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-900 border border-slate-800 rounded-lg text-xs font-mono">
-                  <span className="text-slate-400">Crafted by:</span>
-                  <span className={`font-semibold ${
-                    sprite.engine.includes('3.8')
-                      ? 'text-purple-300'
-                      : sprite.engine.includes('flash')
-                      ? 'text-amber-300'
-                      : 'text-emerald-300'
-                  }`}>
-                    {sprite.engine.includes('3.8') && '👑 '}
-                    {sprite.engine}
-                  </span>
-                </div>
-              )}
+              <div className="flex items-center gap-2 flex-wrap">
+                <label className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-900 border border-slate-800 focus-within:border-cyan-500/60 rounded-lg text-xs">
+                  <Pencil className="w-3 h-3 text-slate-400 shrink-0" />
+                  <input
+                    type="text"
+                    value={sprite.name || ''}
+                    onChange={(e) => {
+                      const nextName = e.target.value;
+                      setSprite((prev) => (prev ? { ...prev, name: nextName } : prev));
+                      setIsSpriteNameEdited(true);
+                    }}
+                    placeholder="作品タイトル"
+                    className="bg-transparent text-slate-100 font-medium focus:outline-none w-36 sm:w-44 placeholder-slate-500"
+                    title="作品タイトルを編集（保存・上書き保存時に反映されます）"
+                  />
+                </label>
+                {sprite.engine && (
+                  <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-900 border border-slate-800 rounded-lg text-xs font-mono">
+                    <span className="text-slate-400">Crafted by:</span>
+                    <span className={`font-semibold ${
+                      sprite.engine.includes('3.8')
+                        ? 'text-purple-300'
+                        : sprite.engine.includes('flash')
+                        ? 'text-amber-300'
+                        : 'text-emerald-300'
+                    }`}>
+                      {sprite.engine.includes('3.8') && '👑 '}
+                      {sprite.engine}
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Studio Workspace: Left (Generator) / Center (Editor) / Right (Preview) */}
@@ -635,8 +657,14 @@ export const App: React.FC = () => {
                   onDuplicateFrame={handleDuplicateFrame}
                   onSaveToLibrary={async () => {
                     if (!sprite) return;
-                    const saved = await saveSpriteToLibrary({ ...sprite, palette: currentPalette });
-                    setSprite((prev) => (prev ? { ...prev, id: saved.id } : prev));
+                    const saved = await saveSpriteToLibrary(
+                      { ...sprite, palette: currentPalette },
+                      { preserveExistingName: Boolean(sprite.id) && !isSpriteNameEdited }
+                    );
+                    setSprite((prev) =>
+                      prev ? { ...prev, id: saved.id, name: saved.name || prev.name } : prev
+                    );
+                    setIsSpriteNameEdited(false);
 
                     // If a "Before" snapshot exists with matching dimensions and actual edits, auto-record ML training pair!
                     const afterGrid = sprite.frames[currentFrameIdx];
@@ -646,7 +674,7 @@ export const App: React.FC = () => {
                           beforeEditSnapshot.grid,
                           afterGrid,
                           currentPalette,
-                          sprite.name || 'sprite'
+                          saved.name || sprite.name || 'sprite'
                         );
                         if (rec.recorded) {
                           setBannerNotice(
@@ -693,8 +721,8 @@ export const App: React.FC = () => {
             currentSound={sound}
             onUpdateSound={setSound}
             onSaveToLibrary={async (snd) => {
-              const saved = await saveSoundToLibrary(snd);
-              setSound((prev) => (prev ? { ...prev, id: saved.id } : prev));
+              const saved = await saveSoundToLibrary(snd, { preserveExistingName: Boolean(snd.id) });
+              setSound((prev) => (prev ? { ...prev, id: saved.id, name: saved.name || prev.name } : prev));
             }}
           />
         )}
@@ -703,6 +731,7 @@ export const App: React.FC = () => {
           <LibraryView
             onLoadSprite={(savedSp) => {
               setSprite(savedSp);
+              setIsSpriteNameEdited(false);
               const palToUse = savedSp.palette && savedSp.palette.length > 0 ? savedSp.palette : PYXEL_PALETTE;
               if (savedSp.palette && savedSp.palette.length > 0) {
                 setCustomPalette(savedSp.palette);
@@ -725,6 +754,19 @@ export const App: React.FC = () => {
             onLoadSound={(savedSnd) => {
               setSound(savedSnd);
               setActiveTab('sound');
+            }}
+            onSpriteRenamed={(id, newName) => {
+              setSprite((prev) => (prev && prev.id === id ? { ...prev, name: newName } : prev));
+              setIsSpriteNameEdited(false);
+            }}
+            onSpriteDeleted={(id) => {
+              setSprite((prev) => (prev && prev.id === id ? { ...prev, id: undefined } : prev));
+            }}
+            onSoundRenamed={(id, newName) => {
+              setSound((prev) => (prev && prev.id === id ? { ...prev, name: newName } : prev));
+            }}
+            onSoundDeleted={(id) => {
+              setSound((prev) => (prev && prev.id === id ? { ...prev, id: undefined } : prev));
             }}
           />
         )}

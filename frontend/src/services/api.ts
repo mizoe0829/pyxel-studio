@@ -308,10 +308,14 @@ export async function fetchSavedSprites(): Promise<SpriteData[]> {
   }));
 }
 
-export async function saveSpriteToLibrary(sprite: SpriteData): Promise<SpriteData> {
+export async function saveSpriteToLibrary(
+  sprite: SpriteData,
+  options?: { preserveExistingName?: boolean }
+): Promise<SpriteData> {
   const payload = {
     id: sprite.id,
     name: sprite.name || 'sprite',
+    preserve_existing_name: Boolean(options?.preserveExistingName),
     archetype: sprite.archetype || 'character',
     theme: sprite.theme || 'classic',
     size: sprite.size || 16,
@@ -361,10 +365,14 @@ export async function fetchSavedSounds(): Promise<SoundData[]> {
   }));
 }
 
-export async function saveSoundToLibrary(sound: SoundData): Promise<SoundData> {
+export async function saveSoundToLibrary(
+  sound: SoundData,
+  options?: { preserveExistingName?: boolean }
+): Promise<SoundData> {
   const payload = {
     id: sound.id,
     name: sound.name || 'sound',
+    preserve_existing_name: Boolean(options?.preserveExistingName),
     preset: sound.preset || 'sfx',
     notes: sound.notes,
     tones: sound.tones,

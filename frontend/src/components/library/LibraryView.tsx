@@ -32,11 +32,19 @@ import { playPyxelSoundLive } from '../../utils/audioSynth';
 interface LibraryViewProps {
   onLoadSprite: (sprite: SpriteData) => void;
   onLoadSound: (sound: SoundData) => void;
+  onSpriteRenamed?: (id: string, newName: string) => void;
+  onSpriteDeleted?: (id: string) => void;
+  onSoundRenamed?: (id: string, newName: string) => void;
+  onSoundDeleted?: (id: string) => void;
 }
 
 export const LibraryView: React.FC<LibraryViewProps> = ({
   onLoadSprite,
   onLoadSound,
+  onSpriteRenamed,
+  onSpriteDeleted,
+  onSoundRenamed,
+  onSoundDeleted,
 }) => {
   const [tab, setTab] = useState<'sprites' | 'sounds'>('sprites');
   const [sprites, setSprites] = useState<SpriteData[]>([]);
@@ -69,6 +77,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     if (!confirm('このスプライトを保管庫から削除しますか？')) return;
     await deleteSpriteFromLibrary(id);
     setSprites((prev) => prev.filter((s) => s.id !== id));
+    onSpriteDeleted?.(id);
   };
 
   const handleRenameSprite = async (id: string, newName: string) => {
@@ -77,6 +86,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       setSprites((prev) =>
         prev.map((s) => (s.id === id ? { ...s, name: newName } : s))
       );
+      onSpriteRenamed?.(id, newName);
     }
   };
 
@@ -85,6 +95,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     if (!confirm('このサウンドを保管庫から削除しますか？')) return;
     await deleteSoundFromLibrary(id);
     setSounds((prev) => prev.filter((s) => s.id !== id));
+    onSoundDeleted?.(id);
   };
 
   const handleRenameSound = async (id: string, newName: string) => {
@@ -93,6 +104,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       setSounds((prev) =>
         prev.map((s) => (s.id === id ? { ...s, name: newName } : s))
       );
+      onSoundRenamed?.(id, newName);
     }
   };
 

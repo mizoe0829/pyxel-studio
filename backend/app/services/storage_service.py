@@ -103,10 +103,18 @@ def save_sprite_to_library(sprite: Dict[str, Any]) -> Dict[str, Any]:
     if incoming_id:
         for idx, existing in enumerate(lib["sprites"]):
             if existing.get("id") == incoming_id:
+                incoming_name = (sprite.get("name") or "").strip()
+                existing_name = (existing.get("name") or "").strip()
+                preserve_name = bool(sprite.get("preserve_existing_name"))
+                final_name = (
+                    existing_name
+                    if (preserve_name and existing_name) or not incoming_name
+                    else incoming_name
+                ) or "sprite"
                 updated_item = {
                     **existing,
                     "id": incoming_id,
-                    "name": sprite.get("name", existing.get("name", "sprite")),
+                    "name": final_name,
                     "archetype": sprite.get("archetype", existing.get("archetype", "character")),
                     "theme": sprite.get("theme", existing.get("theme", "classic")),
                     "size": sprite.get("size", len(sprite.get("frames", [[]])[0])),
@@ -171,10 +179,18 @@ def save_sound_to_library(sound: Dict[str, Any]) -> Dict[str, Any]:
     if incoming_id:
         for idx, existing in enumerate(lib["sounds"]):
             if existing.get("id") == incoming_id:
+                incoming_name = (sound.get("name") or "").strip()
+                existing_name = (existing.get("name") or "").strip()
+                preserve_name = bool(sound.get("preserve_existing_name"))
+                final_name = (
+                    existing_name
+                    if (preserve_name and existing_name) or not incoming_name
+                    else incoming_name
+                ) or "sound"
                 updated_item = {
                     **existing,
                     "id": incoming_id,
-                    "name": sound.get("name", existing.get("name", "sound")),
+                    "name": final_name,
                     "preset": sound.get("preset", existing.get("preset", "sfx")),
                     "notes": sound.get("notes", ""),
                     "tones": sound.get("tones", ""),
