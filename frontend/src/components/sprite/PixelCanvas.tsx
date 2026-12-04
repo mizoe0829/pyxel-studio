@@ -741,10 +741,13 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
               type="button"
               onClick={onOpenImageImport}
               className="flex items-center gap-1 px-2.5 py-1 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 hover:text-white rounded-lg text-xs font-semibold border border-cyan-500/40 transition-all shadow-sm"
-              title="画像を読み込んでドット絵変換、または下絵（トレース）として表示"
+              title="画像を読み込んでドット絵変換（画面どこからでも Ctrl+V でクリップボード画像を即貼付可）"
             >
               <ImagePlus className="w-3.5 h-3.5 text-cyan-400" />
               <span>画像読込</span>
+              <span className="text-[9px] font-mono px-1 py-0.2 bg-cyan-950/80 border border-cyan-500/30 rounded text-cyan-300">
+                Ctrl+V
+              </span>
             </button>
           )}
           {onNewBlankCanvas && (

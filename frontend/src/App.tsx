@@ -28,6 +28,7 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'sprite' | 'sound' | 'library' | 'export'>('sprite');
   const [isExportModalOpen, setIsExportModalOpen] = useState<boolean>(false);
   const [isImageImportOpen, setIsImageImportOpen] = useState<boolean>(false);
+  const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
   const [traceOverlay, setTraceOverlay] = useState<TraceOverlayConfig | null>(null);
 
   // Palette State (Supports Hardware Presets + Custom / Full-RGB Palettes)
@@ -123,6 +124,70 @@ export const App: React.FC = () => {
   useEffect(() => {
     fetchMlStatus().then(setMlStatus).catch(() => {});
   }, []);
+
+  // Global Ctrl+V clipboard image paste & window drag-and-drop -> instant ImageImportModal
+  useEffect(() => {
+    const isInputFocused = () => {
+      const el = document.activeElement;
+      return (
+        el &&
+        (el.tagName === 'INPUT' ||
+          el.tagName === 'TEXTAREA' ||
+          el.getAttribute('contenteditable') === 'true')
+      );
+    };
+
+    const openModalWithImageFile = (file: File) => {
+      setPendingImportFile(file);
+      setActiveTab('sprite');
+      setIsImageImportOpen(true);
+    };
+
+    const handleGlobalPaste = (e: ClipboardEvent) => {
+      // When modal is already open, ImageImportModal handles paste directly
+      if (isImageImportOpen || isInputFocused()) return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.startsWith('image/')) {
+          const blob = items[i].getAsFile();
+          if (blob) {
+            e.preventDefault();
+            const now = new Date();
+            const pad = (n: number) => String(n).padStart(2, '0');
+            const name = `clipboard_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.png`;
+            openModalWithImageFile(new File([blob], name, { type: blob.type }));
+          }
+          break;
+        }
+      }
+    };
+
+    const handleGlobalDragOver = (e: DragEvent) => {
+      if (isImageImportOpen) return;
+      if (e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes('Files')) {
+        e.preventDefault();
+      }
+    };
+
+    const handleGlobalDrop = (e: DragEvent) => {
+      if (isImageImportOpen) return;
+      const file = e.dataTransfer?.files?.[0];
+      if (file && file.type.startsWith('image/')) {
+        e.preventDefault();
+        openModalWithImageFile(file);
+      }
+    };
+
+    window.addEventListener('paste', handleGlobalPaste);
+    window.addEventListener('dragover', handleGlobalDragOver);
+    window.addEventListener('drop', handleGlobalDrop);
+    return () => {
+      window.removeEventListener('paste', handleGlobalPaste);
+      window.removeEventListener('dragover', handleGlobalDragOver);
+      window.removeEventListener('drop', handleGlobalDrop);
+    };
+  }, [isImageImportOpen]);
 
   // Initial generation on first load
   useEffect(() => {
@@ -688,6 +753,8 @@ export const App: React.FC = () => {
         currentSize={sprite?.size || 32}
         currentFrameIdx={currentFrameIdx}
         palette={currentPalette}
+        initialFile={pendingImportFile}
+        onConsumedInitialFile={() => setPendingImportFile(null)}
         onImportPixels={handleImportPixels}
         onSetTraceOnly={handleSetTraceOnly}
       />

@@ -10,7 +10,8 @@ import {
   Wand2,
   Move,
   RotateCcw,
-  Crop
+  Crop,
+  ClipboardPaste
 } from 'lucide-react';
 import { PaletteColor } from '../../types/pyxel';
 import { PYXEL_PALETTE } from '../../utils/pyxelConstants';
@@ -25,6 +26,8 @@ interface ImageImportModalProps {
   currentSize: number;
   currentFrameIdx: number;
   palette: PaletteColor[];
+  initialFile?: File | null;
+  onConsumedInitialFile?: () => void;
   onImportPixels: (
     grid: number[][],
     targetSize: 8 | 16 | 32 | 64,
@@ -34,6 +37,12 @@ interface ImageImportModalProps {
     extractedPalette?: PaletteColor[] | null
   ) => void;
   onSetTraceOnly: (trace: TraceOverlayConfig, targetSize: 8 | 16 | 32 | 64) => void;
+}
+
+function makeClipboardFileName(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `clipboard_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.png`;
 }
 
 function rgbToHex(r: number, g: number, b: number): string {
@@ -228,6 +237,8 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
   currentSize,
   currentFrameIdx,
   palette = PYXEL_PALETTE,
+  initialFile = null,
+  onConsumedInitialFile,
   onImportPixels,
   onSetTraceOnly,
 }) => {
@@ -235,6 +246,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
   const [fileName, setFileName] = useState<string>('imported_image');
   const [loadedImg, setLoadedImg] = useState<HTMLImageElement | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState<boolean>(false);
+  const [clipboardError, setClipboardError] = useState<string | null>(null);
 
   // Interactive Crop State
   const [fitMode, setFitMode] = useState<'cover' | 'contain'>('cover');
@@ -307,6 +319,14 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
     reader.readAsDataURL(file);
   }, []);
 
+  // Load initial file passed via global Ctrl+V paste or drag-and-drop
+  useEffect(() => {
+    if (isOpen && initialFile) {
+      loadFile(initialFile);
+      onConsumedInitialFile?.();
+    }
+  }, [isOpen, initialFile, loadFile, onConsumedInitialFile]);
+
   // Support Ctrl+V paste while modal is open
   useEffect(() => {
     if (!isOpen) return;
@@ -317,7 +337,9 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
         if (items[i].type.startsWith('image/')) {
           const blob = items[i].getAsFile();
           if (blob) {
-            loadFile(new File([blob], 'pasted_image.png', { type: blob.type }));
+            e.preventDefault();
+            setClipboardError(null);
+            loadFile(new File([blob], makeClipboardFileName(), { type: blob.type }));
           }
           break;
         }
@@ -326,6 +348,29 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
   }, [isOpen, loadFile]);
+
+  const handlePasteFromClipboardButton = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setClipboardError(null);
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
+      setClipboardError('このブラウザではボタン読取に非対応です。そのまま Ctrl+V を押して貼り付けてください。');
+      return;
+    }
+    try {
+      const clipboardItems = await navigator.clipboard.read();
+      for (const item of clipboardItems) {
+        const imgType = item.types.find((t) => t.startsWith('image/'));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          loadFile(new File([blob], makeClipboardFileName(), { type: imgType }));
+          return;
+        }
+      }
+      setClipboardError('クリップボードに画像が見つかりませんでした（画像をコピーまたは Win+Shift+S でスクショ後に実行してください）。');
+    } catch {
+      setClipboardError('クリップボードの読取許可が得られませんでした。代わりに Ctrl+V を押して貼り付けてください。');
+    }
+  };
 
   // Native wheel zoom inside crop box
   useEffect(() => {
@@ -711,15 +756,30 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                 if (file) loadFile(file);
               }}
             />
-            <div className="flex flex-col items-center gap-1.5">
+            <div className="flex flex-col items-center gap-2">
               <Upload className={`w-5 h-5 ${isDraggingFile ? 'text-cyan-300' : 'text-slate-400'}`} />
               <p className="text-xs font-medium text-slate-200">
                 {imageUrl
-                  ? `選択中: ${fileName}（クリックまたはドロップで別の画像に変更）`
+                  ? `選択中: ${fileName}（クリック / ドロップ / Ctrl+V で別の画像に変更）`
                   : 'ここに画像をドラッグ＆ドロップ、クリックして選択、または Ctrl+V で貼り付け'}
               </p>
+              <div className="flex items-center justify-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handlePasteFromClipboardButton}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 hover:text-white text-xs font-semibold transition-all"
+                >
+                  <ClipboardPaste className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>クリップボードから貼り付け (Ctrl+V)</span>
+                </button>
+              </div>
+              {clipboardError && (
+                <p className="text-[11px] text-amber-300">{clipboardError}</p>
+              )}
               {!imageUrl && (
-                <p className="text-[11px] text-slate-500">PNG / JPG / WebP 対応・サーバー送信なし（即時オフライン変換）</p>
+                <p className="text-[11px] text-slate-500">
+                  Win+Shift+S のスクショやブラウザ「画像をコピー」をそのまま Ctrl+V で即ドット化できます
+                </p>
               )}
             </div>
           </div>
