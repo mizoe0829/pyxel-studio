@@ -25,9 +25,19 @@ export const App: React.FC = () => {
   const [traceOverlay, setTraceOverlay] = useState<TraceOverlayConfig | null>(null);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
 
-  const editor = useSpriteEditor(setBannerNotice);
-  const paletteState = usePaletteState(editor.syncSpritePalette);
   const mlStudio = useMlStudio(setBannerNotice);
+  const paletteState = usePaletteState();
+  const editor = useSpriteEditor(setBannerNotice, (loadedSp) => {
+    const palToUse = paletteState.applyExternalPalette(loadedSp.palette);
+    if (loadedSp.frames && loadedSp.frames[0]) {
+      mlStudio.captureBeforeSnapshot(loadedSp.frames[0], palToUse, loadedSp.size, false);
+    }
+  });
+
+  // Keep sprite.palette synced whenever user edits palette colors or presets
+  useEffect(() => {
+    editor.syncSpritePalette(paletteState.currentPalette);
+  }, [paletteState.currentPalette, editor.syncSpritePalette]);
 
   // Global Ctrl+V clipboard image paste & window drag-and-drop -> instant ImageImportModal
   useEffect(() => {

@@ -1,7 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { SpriteData, SoundData, SpriteGenerateRequest, PaletteColor } from '../types/pyxel';
-import { generateSprite, generateSound } from '../services/api';
-import { createInitialFrames } from '../utils/pyxelConstants';
+import { generateSprite, generateSound, fetchSavedSprites } from '../services/api';
 import {
   cloneGrid,
   createBlankFrames,
@@ -12,53 +11,73 @@ import {
   applyManualOutline,
 } from '../utils/gridOps';
 
-export function useSpriteEditor(setBannerNotice: (msg: string | null) => void) {
+export function useSpriteEditor(
+  setBannerNotice: (msg: string | null) => void,
+  onInitialSpriteLoaded?: (sp: SpriteData) => void
+) {
   const [sprite, setSprite] = useState<SpriteData | null>(null);
   const [sound, setSound] = useState<SoundData | null>(null);
   const [isSpriteNameEdited, setIsSpriteNameEdited] = useState<boolean>(false);
   const [currentFrameIdx, setCurrentFrameIdx] = useState<number>(0);
   const [isGeneratingSprite, setIsGeneratingSprite] = useState<boolean>(false);
 
-  // Initial generation on first load
+  const onInitLoadedRef = useRef(onInitialSpriteLoaded);
+  onInitLoadedRef.current = onInitialSpriteLoaded;
+
+  // Initial load: open latest saved sprite from library, or clean blank canvas if library is empty
   useEffect(() => {
-    const initDefaults = async () => {
+    const initWorkspace = async () => {
       try {
         setIsGeneratingSprite(true);
-        const [initialSprite, initialSound] = await Promise.all([
-          generateSprite({
+        const [savedSprites, initialSound] = await Promise.all([
+          fetchSavedSprites().catch(() => [] as SpriteData[]),
+          generateSound({ preset: 'coin' }).catch(() => null),
+        ]);
+
+        if (initialSound) {
+          setSound(initialSound);
+        }
+
+        if (savedSprites.length > 0 && savedSprites[0]?.frames?.length > 0) {
+          const latest = savedSprites[0];
+          setSprite(latest);
+          onInitLoadedRef.current?.(latest);
+        } else {
+          setSprite({
+            id: undefined,
+            name: 'my_pixel_art',
             archetype: 'character',
             theme: 'classic',
-            size: 16,
-            symmetry: true,
-            density: 0.65,
-            generate_animation: true,
-          }),
-          generateSound({
-            preset: 'coin',
-          }),
-        ]);
-        setSprite(initialSprite);
-        setSound(initialSound);
+            width: 32,
+            height: 32,
+            size: 32,
+            frames: createBlankFrames(32, 4),
+            palette: [],
+            engine: '手描き (Handcrafted)',
+            code_snippet: 'pyxel.blt(0, 0, 0, 0, 0, 32, 32, 0)',
+          });
+        }
       } catch (err) {
-        console.warn('Initial generation fallback:', err);
+        console.warn('Initial workspace load fallback:', err);
         setSprite({
           id: undefined,
-          name: 'hero_sprite',
+          name: 'my_pixel_art',
           archetype: 'character',
           theme: 'classic',
-          width: 16,
-          height: 16,
-          size: 16,
-          frames: createInitialFrames(16),
+          width: 32,
+          height: 32,
+          size: 32,
+          frames: createBlankFrames(32, 4),
           palette: [],
-          code_snippet: 'pyxel.blt(0, 0, 0, 0, 0, 16, 16, 0)',
+          engine: '手描き (Handcrafted)',
+          code_snippet: 'pyxel.blt(0, 0, 0, 0, 0, 32, 32, 0)',
         });
       } finally {
         setIsGeneratingSprite(false);
       }
     };
 
-    initDefaults();
+    initWorkspace();
   }, []);
 
   const handleGenerateSprite = useCallback(
