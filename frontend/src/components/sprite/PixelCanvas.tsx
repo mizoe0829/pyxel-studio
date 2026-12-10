@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { PYXEL_PALETTE } from '../../utils/pyxelConstants';
 import { PaletteColor } from '../../types/pyxel';
+import { EffectivePreviewItem } from '../../hooks/useMlStudio';
 
 type Tool = 'pencil' | 'eraser' | 'bucket' | 'replace' | 'dropper' | 'pan';
 
@@ -56,6 +57,9 @@ interface PixelCanvasProps {
   onOpenImageImport?: () => void;
   traceOverlay?: TraceOverlayConfig | null;
   onUpdateTraceOverlay?: (overlay: TraceOverlayConfig | null) => void;
+  previewItems?: EffectivePreviewItem[] | null;
+  isPolishPreviewActive?: boolean;
+  onCyclePreviewPixel?: (x: number, y: number) => void;
 }
 
 const VIEWPORT_SIZE = 384;
@@ -81,6 +85,9 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
   onOpenImageImport,
   traceOverlay,
   onUpdateTraceOverlay,
+  previewItems,
+  isPolishPreviewActive = false,
+  onCyclePreviewPixel,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -399,6 +406,54 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
       ctx.setLineDash([]);
     }
 
+    // 6.5 Unified Active Learning Preview Overlay (snap / erase / outline / reject)
+    if (isPolishPreviewActive && previewItems && previewItems.length > 0) {
+      const lw = Math.max(1.5, 2.5 / zoom);
+      for (const item of previewItems) {
+        const px = item.x * cellWidth;
+        const py = item.y * cellHeight;
+
+        ctx.save();
+        if (item.action === 'reject') {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.9)';
+          ctx.lineWidth = lw * 0.85;
+          ctx.setLineDash([3 / zoom, 3 / zoom]);
+          ctx.strokeRect(px + 1, py + 1, cellWidth - 2, cellHeight - 2);
+        } else if (item.action === 'erase') {
+          ctx.fillStyle = item.isManual ? 'rgba(217, 70, 239, 0.35)' : 'rgba(244, 63, 94, 0.32)';
+          ctx.fillRect(px, py, cellWidth, cellHeight);
+          ctx.strokeStyle = item.isManual ? '#e879f9' : '#fb7185';
+          ctx.lineWidth = lw;
+          ctx.strokeRect(px + 0.5, py + 0.5, cellWidth - 1, cellHeight - 1);
+          ctx.beginPath();
+          ctx.moveTo(px + cellWidth * 0.24, py + cellHeight * 0.24);
+          ctx.lineTo(px + cellWidth * 0.76, py + cellHeight * 0.76);
+          ctx.moveTo(px + cellWidth * 0.76, py + cellHeight * 0.24);
+          ctx.lineTo(px + cellWidth * 0.24, py + cellHeight * 0.76);
+          ctx.stroke();
+        } else if (item.action === 'snap') {
+          const targetHex = palette[item.to_color]?.hex || '#facc15';
+          ctx.fillStyle = targetHex;
+          ctx.globalAlpha = 0.65;
+          ctx.fillRect(px + cellWidth * 0.15, py + cellHeight * 0.15, cellWidth * 0.7, cellHeight * 0.7);
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = lw;
+          ctx.strokeRect(px + 0.5, py + 0.5, cellWidth - 1, cellHeight - 1);
+        } else if (item.action === 'outline') {
+          const targetHex = palette[item.to_color]?.hex || '#22d3ee';
+          ctx.fillStyle = targetHex;
+          ctx.globalAlpha = 0.55;
+          ctx.fillRect(px, py, cellWidth, cellHeight);
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = lw;
+          ctx.strokeRect(px + 0.5, py + 0.5, cellWidth - 1, cellHeight - 1);
+        }
+        ctx.restore();
+      }
+    }
+
     // 7. Hover cell highlight cursor
     if (hoverCell && tool !== 'pan' && !isSpacePressed && !isPanning) {
       const { row, col } = hoverCell;
@@ -416,7 +471,7 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
         }
       }
     }
-  }, [currentGrid, size, symmetry, showGrid, palette, zoom, hoverCell, tool, isSpacePressed, isPanning, traceOverlay, traceImgLoaded, drawTraceImage]);
+  }, [currentGrid, size, symmetry, showGrid, palette, zoom, hoverCell, tool, isSpacePressed, isPanning, traceOverlay, traceImgLoaded, drawTraceImage, previewItems, isPolishPreviewActive]);
 
   // Handle cell click / drag
   const applyToolToCell = useCallback((r: number, c: number) => {
@@ -522,8 +577,14 @@ export const PixelCanvas: React.FC<PixelCanvasProps> = ({
 
     if (e.button !== 0) return;
 
-    setIsDrawing(true);
     const coords = getCanvasCoords(e);
+    // In Active Learning Preview Mode, clicking any pixel cycles: 補正(SNAP) -> 削除(ERASE) -> 却下(KEEP)
+    if (isPolishPreviewActive && coords && onCyclePreviewPixel) {
+      onCyclePreviewPixel(coords.col, coords.row);
+      return;
+    }
+
+    setIsDrawing(true);
     if (coords) applyToolToCell(coords.row, coords.col);
   };
 

@@ -68,3 +68,28 @@ class MlPolishRequest(BaseModel):
     enable_erase: bool = True
     enable_snap: bool = True
     enable_outline: bool = False
+
+class MlRejectedPixel(BaseModel):
+    x: int
+    y: int
+    action: Optional[str] = None
+
+class MlFeedbackRequest(BaseModel):
+    grid: List[List[int]]
+    rejected_pixels: List[MlRejectedPixel] = Field(default_factory=list)
+    added_erase_pixels: List[MlRejectedPixel] = Field(default_factory=list)
+    added_snap_pixels: List[MlRejectedPixel] = Field(default_factory=list)
+    after_grid: Optional[List[List[int]]] = None
+    palette: Optional[List[Dict[str, Any]]] = None
+    sprite_name: str = "sprite"
+    retrain: bool = False
+
+class MlIdleAnimateRequest(BaseModel):
+    grid: List[List[int]]
+    style: str = Field("breathe", description="Animation style: breathe | bounce")
+
+class MlAutoShadeRequest(BaseModel):
+    grid: List[List[int]]
+    palette: Optional[List[Dict[str, Any]]] = None
+    light_dir: str = Field("top-left", description="Light direction: top-left | top | top-right | left | right")
+    strength: float = Field(0.65, ge=0.2, le=1.0)

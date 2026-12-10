@@ -18,7 +18,7 @@ import {
   Wand2
 } from 'lucide-react';
 import { SpriteArchetype, SpriteTheme, SpriteGenerateRequest } from '../../types/pyxel';
-import { MlStatus, MlPolishResult } from '../../services/api';
+import { MlStatus, MlPolishResult, MlPolishPreviewResult } from '../../services/api';
 
 interface MlStudioPanelProps {
   mlStatus: MlStatus | null;
@@ -26,6 +26,8 @@ interface MlStudioPanelProps {
   isPolishing: boolean;
   hasBeforeSnapshot: boolean;
   lastPolishResult: MlPolishResult | null;
+  polishPreview: MlPolishPreviewResult | null;
+  previewCounts: { snap: number; erase: number; outline: number; reject: number; overrides: number };
   onTrainModel: () => void;
   onApplyPolish: (opts: {
     confidence: number;
@@ -33,10 +35,20 @@ interface MlStudioPanelProps {
     enable_snap: boolean;
     enable_outline: boolean;
   }) => void;
+  onPreviewPolish: (opts: {
+    confidence: number;
+    enable_erase: boolean;
+    enable_snap: boolean;
+    enable_outline: boolean;
+  }) => void;
+  onCommitPreview: (retrain: boolean) => void;
+  onCancelPreview: () => void;
   onCaptureBeforeSnapshot: () => void;
   onShiftCanvas: (dx: number, dy: number) => void;
   onFlipCanvas: (axis: 'h' | 'v') => void;
   onAutoOutline: () => void;
+  onGenerateIdleAnim: (style: 'breathe' | 'bounce') => void;
+  onAutoShade: (lightDir: 'top-left' | 'top' | 'top-right' | 'left' | 'right') => void;
   onGenerateTemplate: (req: SpriteGenerateRequest) => void;
   isGeneratingTemplate: boolean;
 }
@@ -63,12 +75,19 @@ export const MlStudioPanel: React.FC<MlStudioPanelProps> = ({
   isPolishing,
   hasBeforeSnapshot,
   lastPolishResult,
+  polishPreview,
+  previewCounts,
   onTrainModel,
   onApplyPolish,
+  onPreviewPolish,
+  onCommitPreview,
+  onCancelPreview,
   onCaptureBeforeSnapshot,
   onShiftCanvas,
   onFlipCanvas,
   onAutoOutline,
+  onGenerateIdleAnim,
+  onAutoShade,
   onGenerateTemplate,
   isGeneratingTemplate,
 }) => {
@@ -79,6 +98,7 @@ export const MlStudioPanel: React.FC<MlStudioPanelProps> = ({
   const [enableErase, setEnableErase] = useState<boolean>(true);
   const [enableSnap, setEnableSnap] = useState<boolean>(true);
   const [enableOutline, setEnableOutline] = useState<boolean>(false);
+  const [lightDir, setLightDir] = useState<'top-left' | 'top' | 'top-right' | 'left' | 'right'>('top-left');
 
   // Offline template generator state
   const [archetype, setArchetype] = useState<SpriteArchetype>('character');
@@ -270,22 +290,71 @@ export const MlStudioPanel: React.FC<MlStudioPanelProps> = ({
               </label>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                onApplyPolish({
-                  confidence,
-                  enable_erase: enableErase,
-                  enable_snap: enableSnap,
-                  enable_outline: enableOutline,
-                })
-              }
-              disabled={isPolishing || isTraining}
-              className="w-full py-2.5 px-4 bg-gradient-to-r from-cyan-500 via-blue-500 to-purple-500 hover:from-cyan-400 hover:via-blue-400 hover:to-purple-400 text-white font-bold text-xs rounded-xl shadow-lg shadow-cyan-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              <Sparkles className={`w-4 h-4 ${isPolishing ? 'animate-spin' : ''}`} />
-              <span>{isPolishing ? '推論中...' : '✨ 学習モデルで自動仕上げ'}</span>
-            </button>
+            {polishPreview ? (
+              <div className="p-2.5 bg-cyan-950/60 border border-cyan-500/40 rounded-xl space-y-2">
+                <div className="flex items-center justify-between text-[11px] flex-wrap gap-1">
+                  <span className="font-bold text-cyan-300">🔍 プレビュー確認中</span>
+                  <span className="font-mono text-slate-300 text-[10px]">
+                    補正 {previewCounts.snap} / 削除 {previewCounts.erase} / 却下 {previewCounts.reject}
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-300 leading-relaxed">
+                  ドットをクリックごとに <span className="text-amber-300 font-semibold">補正(黄)</span> → <span className="text-rose-400 font-semibold">削除(赤×)</span> → <span className="text-slate-400 font-semibold">却下(灰)</span> を切替できます。
+                </p>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onCommitPreview(previewCounts.overrides > 0)}
+                    disabled={isTraining}
+                    className="flex-1 py-2 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] rounded-lg shadow transition-all disabled:opacity-50"
+                  >
+                    {previewCounts.overrides > 0 ? '✅ 適用＆フィードバック再学習' : '✅ この内容で適用'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onCancelPreview}
+                    className="px-2.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] rounded-lg border border-slate-700 transition-colors"
+                  >
+                    中止
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onPreviewPolish({
+                      confidence,
+                      enable_erase: enableErase,
+                      enable_snap: enableSnap,
+                      enable_outline: enableOutline,
+                    })
+                  }
+                  disabled={isPolishing || isTraining}
+                  className="py-2.5 px-3 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/40 font-bold text-[11px] rounded-xl transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  title="適用前に変更箇所をキャンバス上で確認・個別却下できます"
+                >
+                  <span>🔍 プレビュー</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onApplyPolish({
+                      confidence,
+                      enable_erase: enableErase,
+                      enable_snap: enableSnap,
+                      enable_outline: enableOutline,
+                    })
+                  }
+                  disabled={isPolishing || isTraining}
+                  className="py-2.5 px-3 bg-gradient-to-r from-cyan-500 via-blue-500 to-purple-500 hover:from-cyan-400 hover:via-blue-400 hover:to-purple-400 text-white font-bold text-[11px] rounded-xl shadow-lg shadow-cyan-500/20 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Sparkles className={`w-3.5 h-3.5 ${isPolishing ? 'animate-spin' : ''}`} />
+                  <span>{isPolishing ? '推論中...' : '✨ 即仕上げ'}</span>
+                </button>
+              </div>
+            )}
 
             {lastPolishResult && (
               <div className="px-2.5 py-1.5 bg-emerald-950/50 border border-emerald-500/30 rounded-lg text-[10px] font-mono text-emerald-300 flex items-center justify-between">
@@ -370,6 +439,73 @@ export const MlStudioPanel: React.FC<MlStudioPanelProps> = ({
               >
                 <SquareDashed className="w-3.5 h-3.5" />
                 <span>枠線</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 4. Generative Assist: Auto Idle Animation & Directional Shading */}
+          <div className="bg-slate-950/60 border border-purple-500/25 rounded-xl p-3 space-y-2.5">
+            <span className="text-[11px] font-semibold text-purple-300 block">
+              ✨ 造形アシスト（1枚絵アニメ ＆ 自動陰影）
+            </span>
+
+            {/* Auto Idle Animation */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onGenerateIdleAnim('breathe')}
+                disabled={isPolishing || isTraining}
+                className="py-1.5 px-2 bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 border border-purple-500/30 rounded-lg text-[10px] font-semibold transition-all disabled:opacity-50"
+                title="現在の1枚絵から、足元固定で上半身が呼吸する4フレーム待機アニメを自動生成"
+              >
+                🫁 呼吸アニメ生成
+              </button>
+              <button
+                type="button"
+                onClick={() => onGenerateIdleAnim('bounce')}
+                disabled={isPolishing || isTraining}
+                className="py-1.5 px-2 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 border border-indigo-500/30 rounded-lg text-[10px] font-semibold transition-all disabled:opacity-50"
+                title="現在の1枚絵から、上下に浮遊・弾む4フレームアニメを自動生成"
+              >
+                🫧 浮遊アニメ生成
+              </button>
+            </div>
+
+            {/* Directional Auto-Shading */}
+            <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-800/80">
+              <div className="flex items-center gap-0.5 bg-slate-900 p-0.5 rounded-lg border border-slate-800">
+                {(
+                  [
+                    { id: 'top-left', label: '↖' },
+                    { id: 'top', label: '↑' },
+                    { id: 'top-right', label: '↗' },
+                    { id: 'left', label: '←' },
+                    { id: 'right', label: '→' },
+                  ] as const
+                ).map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => setLightDir(d.id)}
+                    className={`w-6 h-6 rounded text-[11px] font-bold transition-colors ${
+                      lightDir === d.id
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                    title={`光源方向: ${d.id}`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => onAutoShade(lightDir)}
+                disabled={isPolishing || isTraining}
+                className="flex-1 py-1.5 px-2.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 rounded-lg text-[10px] font-bold transition-all disabled:opacity-50"
+                title="指定した光源方向からエッジの法線を推定し、現在パレットの明暗色でハイライトと影を自動付与"
+              >
+                ☀️ 自動陰影
               </button>
             </div>
           </div>

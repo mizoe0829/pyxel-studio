@@ -13,7 +13,8 @@ from app.models.schemas import (
     SpriteGenerateRequest, SpriteData,
     SoundGenerateRequest, SoundData,
     PyxresExportRequest, ExportPngRequest, ExportWavRequest,
-    MlEditPairRequest, MlPolishRequest
+    MlEditPairRequest, MlPolishRequest, MlFeedbackRequest,
+    MlIdleAnimateRequest, MlAutoShadeRequest
 )
 from app.services.sprite_generator import generate_sprite
 from app.services.sound_generator import generate_sound, synthesize_wav_bytes
@@ -21,8 +22,14 @@ from app.services.prompt_mapper import steer_sprite_request, steer_sound_request
 from app.services.ml_polish_service import (
     get_ml_status,
     record_edit_pair,
+    record_active_learning_feedback,
     train_polish_model,
+    preview_auto_polish,
     apply_auto_polish,
+)
+from app.services.ml_assist_service import (
+    generate_idle_animation,
+    apply_auto_shading,
 )
 from app.services.pyxres_exporter import (
     generate_pyxel_resource_zip,
@@ -100,6 +107,66 @@ async def api_ml_polish(req: MlPolishRequest):
             req.enable_erase,
             req.enable_snap,
             req.enable_outline,
+        )
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=str(ex))
+
+@app.post("/api/ml/polish/preview")
+async def api_ml_polish_preview(req: MlPolishRequest):
+    """Returns per-pixel Auto-Polish proposals without committing so users can inspect & reject"""
+    try:
+        return await asyncio.to_thread(
+            preview_auto_polish,
+            req.grid,
+            req.palette,
+            req.confidence,
+            req.enable_erase,
+            req.enable_snap,
+            req.enable_outline,
+        )
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=str(ex))
+
+@app.post("/api/ml/feedback")
+async def api_ml_feedback(req: MlFeedbackRequest):
+    """Records Active Learning rejected proposals (high-weight KEEP) and optionally retrains"""
+    try:
+        res = await asyncio.to_thread(
+            record_active_learning_feedback,
+            req.grid,
+            [p.model_dump() for p in req.rejected_pixels],
+            req.after_grid,
+            req.palette,
+            req.sprite_name,
+            [p.model_dump() for p in req.added_erase_pixels],
+            [p.model_dump() for p in req.added_snap_pixels],
+        )
+        if req.retrain:
+            res["ml_status"] = await asyncio.to_thread(train_polish_model)
+        else:
+            res["ml_status"] = get_ml_status()
+        return res
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=str(ex))
+
+@app.post("/api/ml/animate/idle")
+async def api_ml_animate_idle(req: MlIdleAnimateRequest):
+    """Generates a 4-frame idle (breathe/bounce) animation from a single sprite frame"""
+    try:
+        return await asyncio.to_thread(generate_idle_animation, req.grid, req.style)
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=str(ex))
+
+@app.post("/api/ml/shade")
+async def api_ml_auto_shade(req: MlAutoShadeRequest):
+    """Applies directional highlight & shadow shading using active palette colors"""
+    try:
+        return await asyncio.to_thread(
+            apply_auto_shading,
+            req.grid,
+            req.palette,
+            req.light_dir,
+            req.strength,
         )
     except Exception as ex:
         raise HTTPException(status_code=500, detail=str(ex))

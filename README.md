@@ -48,9 +48,13 @@ flowchart LR
   - **自動差分収集**: 画像読込や保管庫読み込み時の状態を `Before` として自動記憶し、ユーザーが手直しして保存した瞬間に `(Before → After)` ペアを `ml_dataset.json` へ自動蓄積（高重み `3.0x`）。
   - **Cold-Start 解消ブートストラップ**: 保管庫の完成スプライトから孤立ゴミ・にじみ・輪郭欠けを人工合成した自己教師ありパッチを生成し、初回から高精度で動作。
   - **高速学習＆メトリクス可視化**: NumPy ベクトル化による 3×3 近傍 18次元特徴抽出＋`HistGradientBoostingClassifier` で、数万パッチを CPU 1〜2秒で学習し、検証精度（Validation Accuracy / F1）とモデルバージョンをリアルタイム表示。
-- **✨ Auto-Polish 自動仕上げ**:
+- **✨ Auto-Polish 自動仕上げ ＆ 双方向 Active Learning プレビュー**:
   - 信頼度しきい値スライダー（50%〜95%）と、適用アクション個別トグル（`ERASE` 孤立ゴミ消去 / `SNAP` にじみ中間色整え / `OUTLINE` 外縁輪郭補完）で自在にコントロール。
+  - **🔍 プレビュー＆3状態サイクル添削**: 適用前に変更候補をキャンバス上へカラー枠表示。任意のドットをクリックするごとに **「補正(黄 / `SNAP`) → 削除(赤× / `ERASE`) → 却下(灰 / `KEEP`)」** へ巡回切替でき、確定と同時に3クラスすべての添削結果を **高重み（`4.0x`）教師データ** として即時再学習。
   - 適用結果は Undo 履歴に自動登録されるため `Ctrl+Z` で即座に元に戻せます。
+- **✨ 造形アシスト（1枚絵アニメ ＆ 光源指定・自動シェーディング）**:
+  - **🫁 呼吸 / 🫧 浮遊アイドルアニメ生成**: 1枚絵から足元接地を保った上半身呼吸モーション・浮遊モーションの4フレームをワンクリック自動生成。
+  - **☀️ 光源指定・自動シェーディング**: 5方向（`↖ ↑ ↗ ← →`）の光源ベクトルとシルエット法線推定から、現在パレット内の最適な明暗色でハイライトと影を自動付与（暗い輪郭線は自動保護）。
 - **🛠️ 精密仕上げミニツール**: `↑↓←→` 1ピクセル移動、左右／上下反転、1クリック自動アウトライン。
 
 ### 2. 🎨 Sprite Studio（プロ仕様ドット絵エディタ）
@@ -173,3 +177,20 @@ npm run dev
 | **Backend & Local ML** | Python 3.11, FastAPI, Uvicorn, Pydantic v2, **scikit-learn**, **NumPy**, **joblib**, Pillow |
 | **Infrastructure** | Docker, Docker Compose, Multi-stage Build, Nginx Reverse Proxy |
 | **Target Engine** | [Kitao's Pyxel](https://github.com/kitao/pyxel) |
+
+---
+
+## 🧪 テストの実行
+
+### Backend (`pytest`)
+```bash
+cd backend
+pytest -v
+```
+
+### Frontend (`Vitest` & 型検査)
+```bash
+cd frontend
+npm test
+npm run build
+```

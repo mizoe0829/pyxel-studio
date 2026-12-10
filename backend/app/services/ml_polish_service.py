@@ -17,6 +17,7 @@ from app.services.storage_service import DATA_DIR, load_library
 logger = logging.getLogger(__name__)
 
 ML_DATASET_FILE = os.path.join(DATA_DIR, "ml_dataset.json")
+ML_FEEDBACK_FILE = os.path.join(DATA_DIR, "ml_feedback.json")
 ML_MODEL_FILE = os.path.join(DATA_DIR, "polish_model.joblib")
 ML_META_FILE = os.path.join(DATA_DIR, "ml_meta.json")
 
@@ -402,9 +403,112 @@ def _load_model() -> Optional[HistGradientBoostingClassifier]:
     return None
 
 
+def _load_feedback_samples() -> List[Dict[str, Any]]:
+    if not os.path.exists(ML_FEEDBACK_FILE):
+        return []
+    try:
+        with open(ML_FEEDBACK_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_feedback_samples(samples: List[Dict[str, Any]]) -> None:
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp_path = ML_FEEDBACK_FILE + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(samples[-500:], f, ensure_ascii=False)
+    os.replace(tmp_path, ML_FEEDBACK_FILE)
+
+
+def record_active_learning_feedback(
+    grid: List[List[int]],
+    rejected_pixels: List[Dict[str, Any]],
+    after_grid: Optional[List[List[int]]] = None,
+    palette: Optional[List[Dict[str, Any]]] = None,
+    sprite_name: str = "sprite",
+    added_erase_pixels: Optional[List[Dict[str, Any]]] = None,
+    added_snap_pixels: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """
+    Record Active Learning feedback:
+    - rejected_pixels -> CLASS_KEEP (4.0x weight)
+    - added_erase_pixels -> CLASS_ERASE (4.0x weight)
+    - added_snap_pixels -> CLASS_SNAP_MAJORITY (4.0x weight)
+    and optionally record the accepted (before -> after) edit pair.
+    """
+    arr = np.array(grid, dtype=np.int32)
+    h, w = arr.shape
+    feats, _, _ = extract_patch_features(arr, palette)
+
+    samples = _load_feedback_samples()
+    added_rejected = 0
+    for px in rejected_pixels:
+        x = int(px.get("x", -1))
+        y = int(px.get("y", -1))
+        if 0 <= y < h and 0 <= x < w:
+            feat_vec = feats[y * w + x].tolist()
+            samples.append({
+                "features": feat_vec,
+                "label": CLASS_KEEP,
+                "rejected_action": px.get("action"),
+                "sprite_name": sprite_name,
+                "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            })
+            added_rejected += 1
+
+    added_erase = 0
+    for px in (added_erase_pixels or []):
+        x = int(px.get("x", -1))
+        y = int(px.get("y", -1))
+        if 0 <= y < h and 0 <= x < w and int(arr[y, x]) > 0:
+            feat_vec = feats[y * w + x].tolist()
+            samples.append({
+                "features": feat_vec,
+                "label": CLASS_ERASE,
+                "rejected_action": "manual_erase",
+                "sprite_name": sprite_name,
+                "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            })
+            added_erase += 1
+
+    added_snap = 0
+    for px in (added_snap_pixels or []):
+        x = int(px.get("x", -1))
+        y = int(px.get("y", -1))
+        if 0 <= y < h and 0 <= x < w and int(arr[y, x]) > 0:
+            feat_vec = feats[y * w + x].tolist()
+            samples.append({
+                "features": feat_vec,
+                "label": CLASS_SNAP_MAJORITY,
+                "rejected_action": "manual_snap",
+                "sprite_name": sprite_name,
+                "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            })
+            added_snap += 1
+
+    if added_rejected > 0 or added_erase > 0 or added_snap > 0:
+        _save_feedback_samples(samples)
+
+    pair_recorded = False
+    if after_grid is not None:
+        rec = record_edit_pair(grid, after_grid, palette=palette, sprite_name=f"{sprite_name}_polish")
+        pair_recorded = bool(rec.get("recorded", False))
+
+    return {
+        "recorded_rejected": added_rejected,
+        "recorded_added_erase": added_erase,
+        "recorded_added_snap": added_snap,
+        "total_feedback": len(samples),
+        "pair_recorded": pair_recorded,
+    }
+
+
 def get_ml_status() -> Dict[str, Any]:
     meta = dict(_load_meta())
     meta["user_pairs_count"] = len(_load_user_dataset())
+    meta["feedback_count"] = len(_load_feedback_samples())
     meta["library_sprites_count"] = len(load_library().get("sprites", []))
     meta["trained"] = os.path.exists(ML_MODEL_FILE) and bool(meta.get("trained", False))
     return meta
@@ -419,6 +523,21 @@ def train_polish_model() -> Dict[str, Any]:
     X_chunks: List[np.ndarray] = []
     y_chunks: List[np.ndarray] = []
     w_chunks: List[np.ndarray] = []
+
+    # 0. Active Learning negative feedback (highest priority weight = 4.0)
+    feedback_samples = _load_feedback_samples()
+    if feedback_samples:
+        fb_feats = []
+        fb_lbls = []
+        for s in feedback_samples:
+            fv = s.get("features")
+            if isinstance(fv, list) and len(fv) == 18:
+                fb_feats.append(fv)
+                fb_lbls.append(int(s.get("label", CLASS_KEEP)))
+        if fb_feats:
+            X_chunks.append(np.array(fb_feats, dtype=np.float32))
+            y_chunks.append(np.array(fb_lbls, dtype=np.int32))
+            w_chunks.append(np.full(len(fb_lbls), 4.0, dtype=np.float32))
 
     # 1. Real user edit pairs (high priority weight = 3.0)
     user_pairs = _load_user_dataset()
@@ -548,9 +667,9 @@ def train_polish_model() -> Dict[str, Any]:
     return meta
 
 
-# --- Inference (Auto-Polish Execution) ---
+# --- Inference (Auto-Polish Preview & Execution) ---
 
-def apply_auto_polish(
+def preview_auto_polish(
     grid: List[List[int]],
     palette: Optional[List[Dict[str, Any]]] = None,
     confidence: float = 0.72,
@@ -558,7 +677,7 @@ def apply_auto_polish(
     enable_snap: bool = True,
     enable_outline: bool = False,
 ) -> Dict[str, Any]:
-    """Run trained local ML model over the grid to clean stray dots, smooth smudges, or tighten outlines."""
+    """Run trained local ML model and return both the polished grid and per-pixel change proposals."""
     clf = _load_model()
     if clf is None:
         # Auto-train on first polish if model hasn't been built yet
@@ -589,6 +708,7 @@ def apply_auto_polish(
     erased_count = 0
     snapped_count = 0
     outlined_count = 0
+    changes: List[Dict[str, Any]] = []
 
     for y in range(h):
         for x in range(w):
@@ -597,24 +717,70 @@ def apply_auto_polish(
             if lbl == CLASS_KEEP or prob < confidence:
                 continue
 
-            if lbl == CLASS_ERASE and enable_erase and arr[y, x] > 0:
+            cur_col = int(arr[y, x])
+            if lbl == CLASS_ERASE and enable_erase and cur_col > 0:
                 out[y, x] = 0
                 erased_count += 1
-            elif lbl == CLASS_SNAP_MAJORITY and enable_snap and arr[y, x] > 0:
+                changes.append({
+                    "x": x,
+                    "y": y,
+                    "action": "erase",
+                    "from_color": cur_col,
+                    "to_color": 0,
+                    "confidence": round(prob, 3),
+                })
+            elif lbl == CLASS_SNAP_MAJORITY and enable_snap and cur_col > 0:
                 maj = int(majority_4[y, x])
-                if maj > 0 and maj != int(arr[y, x]):
+                if maj > 0 and maj != cur_col:
                     out[y, x] = maj
                     snapped_count += 1
-            elif lbl == CLASS_OUTLINE and enable_outline and arr[y, x] == 0 and nbr_op_4[y, x] >= 1:
+                    changes.append({
+                        "x": x,
+                        "y": y,
+                        "action": "snap",
+                        "from_color": cur_col,
+                        "to_color": maj,
+                        "confidence": round(prob, 3),
+                    })
+            elif lbl == CLASS_OUTLINE and enable_outline and cur_col == 0 and nbr_op_4[y, x] >= 1:
                 out[y, x] = outline_color
                 outlined_count += 1
+                changes.append({
+                    "x": x,
+                    "y": y,
+                    "action": "outline",
+                    "from_color": 0,
+                    "to_color": outline_color,
+                    "confidence": round(prob, 3),
+                })
 
     meta = get_ml_status()
     return {
         "grid": out.tolist(),
+        "changes": changes,
         "erased_count": erased_count,
         "snapped_count": snapped_count,
         "outlined_count": outlined_count,
         "total_changed": erased_count + snapped_count + outlined_count,
         "model_version": meta.get("model_version", 1),
     }
+
+
+def apply_auto_polish(
+    grid: List[List[int]],
+    palette: Optional[List[Dict[str, Any]]] = None,
+    confidence: float = 0.72,
+    enable_erase: bool = True,
+    enable_snap: bool = True,
+    enable_outline: bool = False,
+) -> Dict[str, Any]:
+    """Run trained local ML model over the grid to clean stray dots, smooth smudges, or tighten outlines."""
+    res = preview_auto_polish(
+        grid=grid,
+        palette=palette,
+        confidence=confidence,
+        enable_erase=enable_erase,
+        enable_snap=enable_snap,
+        enable_outline=enable_outline,
+    )
+    return {k: v for k, v in res.items() if k != "changes"}

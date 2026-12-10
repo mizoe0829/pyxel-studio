@@ -411,11 +411,21 @@ export interface MlStatus {
   validation_accuracy: number | null;
   validation_f1: number | null;
   user_pairs_count: number;
+  feedback_count?: number;
   library_sprites_count: number;
   total_patches: number;
   trained_at: string | null;
   train_duration_ms: number;
   algorithm: string;
+}
+
+export interface MlPolishChange {
+  x: number;
+  y: number;
+  action: 'erase' | 'snap' | 'outline';
+  from_color: number;
+  to_color: number;
+  confidence: number;
 }
 
 export interface MlPolishResult {
@@ -425,6 +435,10 @@ export interface MlPolishResult {
   outlined_count: number;
   total_changed: number;
   model_version: number;
+}
+
+export interface MlPolishPreviewResult extends MlPolishResult {
+  changes: MlPolishChange[];
 }
 
 export async function fetchMlStatus(): Promise<MlStatus> {
@@ -484,6 +498,109 @@ export async function applyMlPolish(
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || 'Failed to apply ML polish');
+  }
+  return res.json();
+}
+
+export async function previewMlPolish(
+  grid: number[][],
+  palette: PaletteColor[] | undefined,
+  options: {
+    confidence: number;
+    enable_erase: boolean;
+    enable_snap: boolean;
+    enable_outline: boolean;
+  }
+): Promise<MlPolishPreviewResult> {
+  const res = await fetch(`${API_BASE}/ml/polish/preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      grid,
+      palette: palette || null,
+      ...options,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to preview ML polish');
+  }
+  return res.json();
+}
+
+export async function submitMlFeedback(payload: {
+  grid: number[][];
+  rejected_pixels: { x: number; y: number; action?: string }[];
+  added_erase_pixels?: { x: number; y: number; action?: string }[];
+  added_snap_pixels?: { x: number; y: number; action?: string }[];
+  after_grid?: number[][];
+  palette?: PaletteColor[];
+  sprite_name?: string;
+  retrain?: boolean;
+}): Promise<{
+  recorded_rejected: number;
+  recorded_added_erase?: number;
+  recorded_added_snap?: number;
+  total_feedback: number;
+  pair_recorded: boolean;
+  ml_status: MlStatus;
+}> {
+  const res = await fetch(`${API_BASE}/ml/feedback`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...payload,
+      palette: payload.palette || null,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to submit ML feedback');
+  }
+  return res.json();
+}
+
+export async function generateIdleAnimation(
+  grid: number[][],
+  style: 'breathe' | 'bounce' = 'breathe'
+): Promise<{ frames: number[][][]; style: string; changed_frames: number }> {
+  const res = await fetch(`${API_BASE}/ml/animate/idle`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ grid, style }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to generate idle animation');
+  }
+  return res.json();
+}
+
+export async function applyAutoShading(
+  grid: number[][],
+  palette: PaletteColor[] | undefined,
+  lightDir: 'top-left' | 'top' | 'top-right' | 'left' | 'right' = 'top-left',
+  strength: number = 0.65
+): Promise<{
+  grid: number[][];
+  highlighted_count: number;
+  shaded_count: number;
+  total_changed: number;
+  light_dir: string;
+}> {
+  const res = await fetch(`${API_BASE}/ml/shade`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      grid,
+      palette: palette || null,
+      light_dir: lightDir,
+      strength,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to apply auto shading');
   }
   return res.json();
 }
