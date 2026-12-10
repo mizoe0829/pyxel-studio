@@ -37,9 +37,6 @@ def generate_idle_animation(
 
     y_min = int(opaque_ys.min())
     y_max = int(opaque_ys.max())
-    body_h = y_max - y_min + 1
-    # Split line around lower torso (~65% down the character) so feet stay anchored
-    split_y = min(y_max - 1, max(y_min + 1, y_min + int(body_h * 0.65)))
 
     if style == "bounce":
         def _shift_y(src: np.ndarray, dy: int) -> np.ndarray:
@@ -62,32 +59,20 @@ def generate_idle_animation(
             "changed_frames": 2,
         }
 
-    # Default: 'breathe' (squash 1px down on frame 1, subtle stretch 1px up on frame 3)
-    # Frame 1: Upper body shifts down by 1px into split_y while lower body remains grounded
-    f1 = arr.copy()
-    f1[: split_y + 1, :] = 0
-    if split_y >= 1:
-        f1[1 : split_y + 1, :] = arr[:split_y, :]
-    # Preserve lower body pixels where they were opaque if upper shift left a gap
-    lower_mask = arr[split_y:, :] > 0
-    empty_seam = f1[split_y:, :] == 0
-    f1[split_y:, :][lower_mask & empty_seam] = arr[split_y:, :][lower_mask & empty_seam]
+    # Default: 'breathe' (whole-body anchored breathe — never splits faces or torsos)
+    # Frame 1 (exhale / settle 1px down): shift sprite down 1px while keeping bottom anchor at y_max
+    f1 = np.zeros_like(arr)
+    if y_max >= 1:
+        f1[1 : y_max + 1, :] = arr[0:y_max, :]
 
-    # Frame 3: Upper body shifts up by 1px (if headroom exists) & seam fills from torso
-    f3 = arr.copy()
+    # Frame 3 (inhale / lift 1px up): shift sprite up 1px if headroom exists and extend bottom anchor row
     if y_min > 0:
-        f3[:split_y, :] = 0
-        f3[: split_y - 1, :] = arr[1:split_y, :]
-        # Bridge the 1px gap at split_y - 1 using the row immediately below/above
-        gap_row = split_y - 1
-        for x in range(w):
-            if f3[gap_row, x] == 0:
-                below = int(arr[split_y, x]) if split_y < h else 0
-                above = int(f3[gap_row - 1, x]) if gap_row > 0 else 0
-                if below > 0 and above > 0:
-                    f3[gap_row, x] = below
+        f3 = np.zeros_like(arr)
+        f3[0:y_max, :] = arr[1 : y_max + 1, :]
+        # Keep feet / portrait shoulders grounded seamlessly at y_max
+        f3[y_max, :] = arr[y_max, :]
     else:
-        # No top headroom: repeat gentle exhale hold
+        # No headroom at top: hold subtle exhale pose cleanly
         f3 = f1.copy()
 
     return {
