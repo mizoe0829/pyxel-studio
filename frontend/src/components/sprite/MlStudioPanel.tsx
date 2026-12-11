@@ -410,7 +410,7 @@ export const MlStudioPanel: React.FC<MlStudioPanelProps> = ({
                 </button>
               </div>
 
-              {/* Flip H / Flip V */}
+              {/* Flip H / Flip V (lucide-react v1.83 names reflect axis orientation: Vertical axis = Left/Right flip) */}
               <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800">
                 <button
                   type="button"
@@ -418,7 +418,7 @@ export const MlStudioPanel: React.FC<MlStudioPanelProps> = ({
                   className="p-1.5 text-slate-300 hover:text-cyan-300 hover:bg-slate-800 rounded"
                   title="左右反転"
                 >
-                  <FlipHorizontal2 className="w-3.5 h-3.5" />
+                  <FlipVertical2 className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
@@ -426,7 +426,7 @@ export const MlStudioPanel: React.FC<MlStudioPanelProps> = ({
                   className="p-1.5 text-slate-300 hover:text-cyan-300 hover:bg-slate-800 rounded"
                   title="上下反転"
                 >
-                  <FlipVertical2 className="w-3.5 h-3.5" />
+                  <FlipHorizontal2 className="w-3.5 h-3.5" />
                 </button>
               </div>
 
