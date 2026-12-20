@@ -55,7 +55,7 @@ flowchart LR
 - **✨ 造形アシスト（1枚絵アニメ ＆ 光源指定・自動シェーディング）**:
   - **🫁 呼吸 / 🫧 浮遊アイドルアニメ生成**: 1枚絵から足元接地を保った上半身呼吸モーション・浮遊モーションの4フレームをワンクリック自動生成。
   - **☀️ 光源指定・自動シェーディング**: 5方向（`↖ ↑ ↗ ← →`）の光源ベクトルとシルエット法線推定から、現在パレット内の最適な明暗色でハイライトと影を自動付与（暗い輪郭線は自動保護）。
-- **🛠️ 精密仕上げミニツール**: `↑↓←→` 1ピクセル移動、左右／上下反転、1クリック自動アウトライン。
+- **🛠️ 精密仕上げミニツール**: `↑↓←→` 1ピクセル移動、左右／上下反転、**90°完全ロスレス回転（左/右）**、1クリック自動アウトライン。
 
 ### 2. 🎨 Sprite Studio（プロ仕様ドット絵エディタ）
 - **マルチキャンバス規格（双方向リサイズ対応）**:
@@ -66,6 +66,7 @@ flowchart LR
 - **ズーム＆パン・精密編集ツール**:
   - カーソル中心ホイールズーム（100%〜800%）、`Space`＋ドラッグ／中ボタンドラッグ／手のひらパン移動。
   - 鉛筆、消しゴム、塗りつぶしバケツ、**一括色置換（Color Replace）**、スポイト、左右対称ミラー、グリッド切替、白紙リセット、キャンバス外ステータスバー（`X, Y`座標・ズーム率）、最大40ステップ Undo / Redo（`Ctrl+Z` / `Ctrl+Y`）。
+  - **フローティング範囲選択 ＆ 非破壊 RotSprite 回転**: ドラッグで矩形選択 → 内側ドラッグ／矢印キーで浮遊移動（透明ドットは下地透過）、`Ctrl+C` / `Ctrl+V` コピペ、選択内反転・塗りつぶし・削除、**90°ロスレス回転**、および 4× Scale2x（EPX）ベースの **非破壊 RotSprite 自由角度回転スライダー（`-180°〜+180°` / `-15°・0°・+15°` クイックボタン）**。`Enter`/枠外クリックで1回のUndoとして確定、`Esc`でキャンセル。
 - **4フレーム・アニメーションプレビュー**:
   - 2〜20 FPS 可変再生、マルチ倍率ズーム、全フレームサムネイルストリップ。
 
@@ -76,14 +77,15 @@ flowchart LR
   - **くっきり（Nearest / アニメ・線画向け）** と **なめらか（Smooth / 写真・3D向け）** を切替可能。
 - **4つのカラー抽出モード（完全オフライン処理）**:
   - **✨ 最適16色 (GBA/SFC級)** / **💎 最適32色 (リッチ)**（最遠点初期化＋K-Means自動抽出）、**🌈 フルRGB (原色無制限)**、**👾 現在の固定パレット**。
-  - Floyd-Steinberg ディザリング、四隅BFS自動透過抜き、明るさ・コントラスト調整、半透明の下絵トレースレイヤー対応。
+  - Floyd-Steinberg ディザリング、四隅BFS自動透過抜き、**変換プレビュー上の「クリック透過（魔法の杖）」**（髪の隙間・腕の間などをワンクリック透過、1手戻す／全リセット対応）、**縁フリンジ自動除去**（暗い輪郭線を保護しつつ透過境界のにじみを除去）、明るさ・コントラスト調整、半透明の下絵トレースレイヤー対応。
 
 ### 4. 🔊 Sound Studio（PSGレトロサウンド生成）
 - Pyxel の 4チャンネル PSG 仕様（`notes`, `tones`, `volumes`, `effects`, `speed`）に完全準拠。
 - sfxr 方式のワンクリックプリセット 8種 ＋ **Web Audio API** リアルタイム再生＆オシロスコープ波形表示。
 
 ### 5. 🗂️ 保管庫（Library）
-- ID一致時の **上書き保存（Upsert）** と新規作成時の自動ID分離に対応し、編集のたびに複製が増殖しない快適設計。
+- ID一致時の **上書き保存（Upsert）** と新規作成時の自動ID分離に対応し、編集のたびに複製が増殖しない快適設計（上書き時もタグ・ピン止め状態を維持）。
+- **タグ分類・検索・サイズ絞り込み＆★お気に入りピン止め**: キーワード検索（名前・タグ）、`ALL / 8×8 / 16×16 / 32×32 / 64×64` サイズフィルタ、タグチップ絞り込み、ワンクリック★先頭固定、インラインタグ編集（既存タグの候補チップ付き）。
 - 行単位コンパクトJSON＋アトミック書き込み（`.tmp` → `os.replace`）により、64×64複数体保存時もファイルサイズを80%以上・行数を97%以上削減。
 - インラインリネーム、ワンクリック読込、1枚PNG（512px透過）・透過GIFのクイックダウンロード、削除に対応。
 
@@ -113,12 +115,15 @@ flowchart LR
 
 ```text
 pyxel-studio/
+├── .github/workflows/
+│   └── ci.yml               # GitHub Actions CI (pytest + Vitest + tsc/build)
 ├── backend/
 │   ├── app/
 │   │   ├── core/            # 設定・Pyxel 16色パレット＆テーマ定義
 │   │   ├── models/          # Pydantic スキーマ（Sprite/Sound/Export/ML）
 │   │   ├── services/        # ローカル自己学習ML・プロシージャル生成・音響合成・エクスポート・永続化
 │   │   └── main.py          # FastAPI エンドポイント定義
+│   ├── tests/               # pytest 自動テスト (API・エクスポート・ML・タグ/ピン止め)
 │   ├── data/                # library.json, ml_dataset.json, polish_model.joblib（ホストマウント永続化）
 │   ├── Dockerfile
 │   └── requirements.txt
@@ -127,10 +132,11 @@ pyxel-studio/
 │   │   ├── components/
 │   │   │   ├── sprite/      # PixelCanvas, MlStudioPanel, ImageImportModal, PaletteBar, AnimationPreview
 │   │   │   ├── sound/       # SoundStudio
-│   │   │   ├── library/     # LibraryView (保存・上書き・リネーム・読込・クイックDL)
+│   │   │   ├── library/     # LibraryView (タグ・検索・ピン止め・リネーム・読込・クイックDL)
 │   │   │   └── export/      # ExportModal (丸/四角アバター・透過GIF・コピー等), CodeSnippetsView
+│   │   ├── hooks/           # useSpriteEditor, useMlStudio, usePaletteState
 │   │   ├── services/        # APIクライアント (Sprite/Sound/Export/Library/ML)
-│   │   ├── utils/           # パレットプリセット・Web Audio PSGシンセ
+│   │   ├── utils/           # gridOps (選択合成・90°/RotSprite回転・テスト), パレット・Web Audio PSGシンセ
 │   │   └── App.tsx
 │   ├── nginx.conf           # リバースプロキシ設定 (/api/* -> backend:8000)
 │   └── Dockerfile           # Node 22 build -> Nginx alpine マルチステージビルド
@@ -175,6 +181,7 @@ npm run dev
 | :--- | :--- |
 | **Frontend** | TypeScript, React 19, Vite 8, Tailwind CSS 4, Lucide React, HTML5 Canvas 2D API, Web Audio API |
 | **Backend & Local ML** | Python 3.11, FastAPI, Uvicorn, Pydantic v2, **scikit-learn**, **NumPy**, **joblib**, Pillow |
+| **Testing & CI** | pytest, Vitest 5, TypeScript (`tsc`), GitHub Actions CI |
 | **Infrastructure** | Docker, Docker Compose, Multi-stage Build, Nginx Reverse Proxy |
 | **Target Engine** | [Kitao's Pyxel](https://github.com/kitao/pyxel) |
 
