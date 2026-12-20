@@ -11,6 +11,8 @@ import {
   ArrowRight,
   FlipHorizontal2,
   FlipVertical2,
+  RotateCcw,
+  RotateCw,
   SquareDashed,
   CheckCircle2,
   Cpu,
@@ -46,6 +48,7 @@ interface MlStudioPanelProps {
   onCaptureBeforeSnapshot: () => void;
   onShiftCanvas: (dx: number, dy: number) => void;
   onFlipCanvas: (axis: 'h' | 'v') => void;
+  onRotateCanvas90: (dir: 'cw' | 'ccw') => void;
   onAutoOutline: () => void;
   onGenerateIdleAnim: (style: 'breathe' | 'bounce') => void;
   onAutoShade: (lightDir: 'top-left' | 'top' | 'top-right' | 'left' | 'right') => void;
@@ -85,6 +88,7 @@ export const MlStudioPanel: React.FC<MlStudioPanelProps> = ({
   onCaptureBeforeSnapshot,
   onShiftCanvas,
   onFlipCanvas,
+  onRotateCanvas90,
   onAutoOutline,
   onGenerateIdleAnim,
   onAutoShade,
@@ -427,6 +431,26 @@ export const MlStudioPanel: React.FC<MlStudioPanelProps> = ({
                   title="上下反転"
                 >
                   <FlipHorizontal2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Lossless 90-degree Rotate CCW / CW */}
+              <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => onRotateCanvas90('ccw')}
+                  className="p-1.5 text-slate-300 hover:text-amber-300 hover:bg-slate-800 rounded"
+                  title="左90°回転 (完全ロスレス)"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRotateCanvas90('cw')}
+                  className="p-1.5 text-slate-300 hover:text-amber-300 hover:bg-slate-800 rounded"
+                  title="右90°回転 (完全ロスレス)"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
                 </button>
               </div>
 

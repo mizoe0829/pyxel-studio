@@ -263,7 +263,8 @@ def api_export_python(req: PyxresExportRequest):
 
 # --- Storage / Library Endpoints ---
 from app.services.storage_service import (
-    get_saved_sprites, save_sprite_to_library, delete_sprite_from_library, rename_sprite_in_library,
+    get_saved_sprites, save_sprite_to_library, delete_sprite_from_library,
+    rename_sprite_in_library, update_sprite_metadata_in_library,
     get_saved_sounds, save_sound_to_library, delete_sound_from_library, rename_sound_in_library
 )
 
@@ -276,11 +277,17 @@ def api_save_sprite(payload: dict):
     return save_sprite_to_library(payload)
 
 @app.patch("/api/library/sprites/{item_id}")
-def api_rename_sprite(item_id: str, payload: dict):
-    new_name = payload.get("name", "").strip()
-    if not new_name:
-        raise HTTPException(status_code=400, detail="Name cannot be empty")
-    updated = rename_sprite_in_library(item_id, new_name)
+def api_update_sprite_metadata(item_id: str, payload: dict):
+    name = payload.get("name")
+    if name is not None:
+        name = str(name).strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="Name cannot be empty")
+    tags = payload.get("tags") if "tags" in payload else None
+    pinned = payload.get("pinned") if "pinned" in payload else None
+    if name is None and tags is None and pinned is None:
+        raise HTTPException(status_code=400, detail="No metadata fields provided")
+    updated = update_sprite_metadata_in_library(item_id, name=name, tags=tags, pinned=pinned)
     if not updated:
         raise HTTPException(status_code=404, detail="Sprite not found")
     return updated

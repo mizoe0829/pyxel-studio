@@ -267,6 +267,7 @@ export const App: React.FC = () => {
                   }}
                   onShiftCanvas={editor.handleShiftCanvas}
                   onFlipCanvas={editor.handleFlipCanvas}
+                  onRotateCanvas90={editor.handleRotateCanvas90}
                   onAutoOutline={() => editor.handleManualAutoOutline(paletteState.selectedColorIndex)}
                   onGenerateIdleAnim={(style) => {
                     const g = sprite.frames[editor.currentFrameIdx];

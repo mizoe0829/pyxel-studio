@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   FolderArchive,
   Play,
@@ -7,18 +7,20 @@ import {
   Trash2,
   Image as ImageIcon,
   Volume2,
-  Package,
-  Calendar,
-  Sparkles,
   Check,
   Edit2,
-  X
+  X,
+  Star,
+  Search,
+  Tag,
+  Plus
 } from 'lucide-react';
 import { SpriteData, SoundData } from '../../types/pyxel';
 import {
   fetchSavedSprites,
   deleteSpriteFromLibrary,
   renameSpriteInLibrary,
+  updateSpriteMetadataInLibrary,
   fetchSavedSounds,
   deleteSoundFromLibrary,
   renameSoundInLibrary,
@@ -51,6 +53,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [sounds, setSounds] = useState<SoundData[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [playingSoundId, setPlayingSoundId] = useState<string | null>(null);
+
+  // Filter & Search state for Sprites
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sizeFilter, setSizeFilter] = useState<number | 'all'>('all');
+  const [pinnedOnly, setPinnedOnly] = useState<boolean>(false);
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -88,6 +96,86 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       );
       onSpriteRenamed?.(id, newName);
     }
+  };
+
+  const handleTogglePinSprite = async (id: string, nextPinned: boolean) => {
+    setSprites((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, pinned: nextPinned } : s))
+    );
+    const updated = await updateSpriteMetadataInLibrary(id, { pinned: nextPinned });
+    if (!updated) {
+      // Rollback on error
+      setSprites((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, pinned: !nextPinned } : s))
+      );
+    }
+  };
+
+  const handleUpdateSpriteTags = async (id: string, nextTags: string[]) => {
+    const prevSprite = sprites.find((s) => s.id === id);
+    setSprites((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, tags: nextTags } : s))
+    );
+    const updated = await updateSpriteMetadataInLibrary(id, { tags: nextTags });
+    if (updated && Array.isArray(updated.tags)) {
+      setSprites((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, tags: updated.tags } : s))
+      );
+    } else if (prevSprite) {
+      setSprites((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, tags: prevSprite.tags || [] } : s))
+      );
+    }
+  };
+
+  // All unique tags sorted by usage frequency
+  const allTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    sprites.forEach((sp) => {
+      (sp.tags || []).forEach((t) => {
+        counts.set(t, (counts.get(t) || 0) + 1);
+      });
+    });
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([tag, count]) => ({ tag, count }));
+  }, [sprites]);
+
+  const pinnedCount = useMemo(
+    () => sprites.filter((s) => s.pinned).length,
+    [sprites]
+  );
+
+  const filteredSprites = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = sprites.filter((sp) => {
+      if (pinnedOnly && !sp.pinned) return false;
+      const spSize = sp.size || sp.frames?.[0]?.length || 16;
+      if (sizeFilter !== 'all' && spSize !== sizeFilter) return false;
+      if (selectedTag && !(sp.tags || []).includes(selectedTag)) return false;
+      if (q) {
+        const nameMatch = (sp.name || '').toLowerCase().includes(q);
+        const tagMatch = (sp.tags || []).some((t) => t.toLowerCase().includes(q));
+        if (!nameMatch && !tagMatch) return false;
+      }
+      return true;
+    });
+    // Pinned sprites always appear first, preserving order within each group
+    return [
+      ...list.filter((s) => s.pinned),
+      ...list.filter((s) => !s.pinned),
+    ];
+  }, [sprites, searchQuery, sizeFilter, pinnedOnly, selectedTag]);
+
+  const hasActiveFilter = Boolean(
+    searchQuery.trim() || sizeFilter !== 'all' || pinnedOnly || selectedTag
+  );
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setSizeFilter('all');
+    setPinnedOnly(false);
+    setSelectedTag(null);
   };
 
   const handleDeleteSound = async (id?: string) => {
@@ -170,16 +258,147 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {sprites.map((sp) => (
-              <SpriteCard
-                key={sp.id}
-                sprite={sp}
-                onLoad={() => onLoadSprite(sp)}
-                onRename={(newName) => sp.id && handleRenameSprite(sp.id, newName)}
-                onDelete={() => handleDeleteSprite(sp.id)}
-              />
-            ))}
+          <div className="space-y-4">
+            {/* Search, Size, Favorite & Tag Filter Bar */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-3.5 shadow-lg space-y-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {/* Keyword search */}
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="名前・タグで検索..."
+                    className="w-full pl-8 pr-7 py-1.5 bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-none"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
+                      title="検索をクリア"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Pinned-only toggle */}
+                <button
+                  type="button"
+                  onClick={() => setPinnedOnly((v) => !v)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                    pinnedOnly
+                      ? 'bg-amber-500/20 border-amber-400/60 text-amber-300'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-amber-300'
+                  }`}
+                >
+                  <Star className={`w-3.5 h-3.5 ${pinnedOnly ? 'fill-amber-400 text-amber-400' : ''}`} />
+                  <span>ピン止め ({pinnedCount})</span>
+                </button>
+
+                {/* Size filter pills */}
+                <div className="flex items-center bg-slate-950 border border-slate-800 p-0.5 rounded-lg">
+                  {(['all', 8, 16, 32, 64] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => setSizeFilter(sz)}
+                      className={`px-2 py-1 rounded text-[11px] font-mono transition-colors ${
+                        sizeFilter === sz
+                          ? 'bg-cyan-500 text-slate-950 font-bold'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {sz === 'all' ? 'ALL' : `${sz}×${sz}`}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Result count & reset */}
+                <div className="flex items-center gap-2 ml-auto text-[11px] text-slate-400 font-mono">
+                  <span>
+                    {filteredSprites.length} / {sprites.length} 件
+                  </span>
+                  {hasActiveFilter && (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px]"
+                    >
+                      リセット
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Tag filter chips */}
+              {allTags.length > 0 && (
+                <div className="flex items-center flex-wrap gap-1.5 pt-2 border-t border-slate-800/80">
+                  <span className="text-[10px] text-slate-500 flex items-center gap-1 mr-1">
+                    <Tag className="w-3 h-3" />
+                    タグ:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTag(null)}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-medium transition-colors ${
+                      selectedTag === null
+                        ? 'bg-rose-500/20 border border-rose-400/60 text-rose-300'
+                        : 'bg-slate-950 border border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    すべて
+                  </button>
+                  {allTags.map(({ tag, count }) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => setSelectedTag((prev) => (prev === tag ? null : tag))}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-medium transition-colors ${
+                        selectedTag === tag
+                          ? 'bg-cyan-500 text-slate-950 font-bold'
+                          : 'bg-slate-950 border border-slate-800 text-slate-300 hover:border-cyan-500/50'
+                      }`}
+                    >
+                      #{tag} <span className="opacity-60">({count})</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {filteredSprites.length === 0 ? (
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-10 text-center space-y-2">
+                <div className="text-sm font-semibold text-slate-300">
+                  条件に一致するスプライトがありません
+                </div>
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-cyan-300"
+                >
+                  フィルタをリセット
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                {filteredSprites.map((sp) => (
+                  <SpriteCard
+                    key={sp.id}
+                    sprite={sp}
+                    suggestedTags={allTags.map((t) => t.tag)}
+                    onLoad={() => onLoadSprite(sp)}
+                    onRename={(newName) => sp.id && handleRenameSprite(sp.id, newName)}
+                    onTogglePin={() => sp.id && handleTogglePinSprite(sp.id, !sp.pinned)}
+                    onUpdateTags={(nextTags) => sp.id && handleUpdateSpriteTags(sp.id, nextTags)}
+                    onSelectTagFilter={(tag) => setSelectedTag((prev) => (prev === tag ? null : tag))}
+                    onDelete={() => handleDeleteSprite(sp.id)}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         )
       ) : sounds.length === 0 ? (
@@ -212,14 +431,50 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 // --- Animated Thumbnail Card for Sprite ---
 const SpriteCard: React.FC<{
   sprite: SpriteData;
+  suggestedTags: string[];
   onLoad: () => void;
   onRename: (newName: string) => void;
+  onTogglePin: () => void;
+  onUpdateTags: (nextTags: string[]) => void;
+  onSelectTagFilter: (tag: string) => void;
   onDelete: () => void;
-}> = ({ sprite, onLoad, onRename, onDelete }) => {
+}> = ({
+  sprite,
+  suggestedTags,
+  onLoad,
+  onRename,
+  onTogglePin,
+  onUpdateTags,
+  onSelectTagFilter,
+  onDelete,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [frameIdx, setFrameIdx] = useState<number>(0);
   const [isEditing, setIsEditing] = useState<boolean>(false);
   const [nameInput, setNameInput] = useState<string>(sprite.name || '');
+  const [isAddingTag, setIsAddingTag] = useState<boolean>(false);
+  const [tagInput, setTagInput] = useState<string>('');
+
+  const tags = sprite.tags || [];
+  const availableSuggestions = suggestedTags.filter((t) => !tags.includes(t)).slice(0, 6);
+
+  const handleAddTag = (raw: string) => {
+    const trimmed = raw.trim().replace(/^#+/, '').slice(0, 24);
+    if (!trimmed) {
+      setIsAddingTag(false);
+      setTagInput('');
+      return;
+    }
+    if (!tags.includes(trimmed)) {
+      onUpdateTags([...tags, trimmed]);
+    }
+    setTagInput('');
+    setIsAddingTag(false);
+  };
+
+  const handleRemoveTag = (tagToRemove: string) => {
+    onUpdateTags(tags.filter((t) => t !== tagToRemove));
+  };
 
   useEffect(() => {
     setNameInput(sprite.name || '');
@@ -269,10 +524,16 @@ const SpriteCard: React.FC<{
   }, [frameIdx, sprite]);
 
   return (
-    <div className="bg-slate-900 border border-slate-800 hover:border-rose-500/40 rounded-xl p-4 shadow-lg flex flex-col justify-between transition-all group">
+    <div
+      className={`bg-slate-900 border rounded-xl p-4 shadow-lg flex flex-col justify-between transition-all group ${
+        sprite.pinned
+          ? 'border-amber-400/50 hover:border-amber-400'
+          : 'border-slate-800 hover:border-rose-500/40'
+      }`}
+    >
       <div>
-        {/* Card Header with Inline Rename */}
-        <div className="flex items-center justify-between mb-2 min-h-[26px]">
+        {/* Card Header with Inline Rename & Pin */}
+        <div className="flex items-center justify-between mb-2 min-h-[26px] gap-1">
           {isEditing ? (
             <div className="flex items-center gap-1 w-full mr-1">
               <input
@@ -303,11 +564,11 @@ const SpriteCard: React.FC<{
             </div>
           ) : (
             <div
-              className="flex items-center gap-1.5 cursor-pointer group/title truncate mr-2"
+              className="flex items-center gap-1.5 cursor-pointer group/title truncate mr-1"
               onClick={() => setIsEditing(true)}
               title="クリックして名前を変更"
             >
-              <span className="font-bold text-xs text-slate-200 group-hover:text-rose-400 truncate max-w-[130px]">
+              <span className="font-bold text-xs text-slate-200 group-hover:text-rose-400 truncate max-w-[115px]">
                 {sprite.name || 'Sprite'}
               </span>
               <Edit2 className="w-3 h-3 text-slate-500 group-hover/title:text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
@@ -315,15 +576,125 @@ const SpriteCard: React.FC<{
           )}
 
           {!isEditing && (
-            <span className="text-[10px] bg-rose-500/10 border border-rose-500/30 text-rose-300 px-1.5 py-0.5 rounded font-mono shrink-0">
-              {sprite.archetype || '16x16'}
-            </span>
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="text-[10px] bg-slate-800 border border-slate-700 text-slate-300 px-1.5 py-0.5 rounded font-mono">
+                {sprite.size || 16}×{sprite.size || 16}
+              </span>
+              <button
+                type="button"
+                onClick={onTogglePin}
+                className={`p-1 rounded transition-colors ${
+                  sprite.pinned
+                    ? 'text-amber-400 hover:text-amber-300'
+                    : 'text-slate-600 hover:text-amber-300'
+                }`}
+                title={sprite.pinned ? 'ピン止めを解除' : 'お気に入りピン止め（先頭固定）'}
+              >
+                <Star className={`w-3.5 h-3.5 ${sprite.pinned ? 'fill-amber-400' : ''}`} />
+              </button>
+            </div>
           )}
         </div>
 
         {/* Viewport */}
-        <div className="relative p-3 bg-slate-950 border border-slate-800/80 rounded-lg flex items-center justify-center min-h-[100px] mb-3">
+        <div className="relative p-3 bg-slate-950 border border-slate-800/80 rounded-lg flex items-center justify-center min-h-[100px] mb-2.5">
           <canvas ref={canvasRef} className="pixelated drop-shadow-md" />
+        </div>
+
+        {/* Inline Tags */}
+        <div className="mb-3 space-y-1.5">
+          <div className="flex items-center flex-wrap gap-1">
+            {tags.map((tag) => (
+              <span
+                key={tag}
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-[10px] text-cyan-300"
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectTagFilter(tag)}
+                  className="hover:underline"
+                  title={`#${tag} で絞り込み`}
+                >
+                  #{tag}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveTag(tag)}
+                  className="text-cyan-400/60 hover:text-rose-400 ml-0.5"
+                  title="タグを削除"
+                >
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              </span>
+            ))}
+
+            {!isAddingTag && (
+              <button
+                type="button"
+                onClick={() => setIsAddingTag(true)}
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-slate-950 border border-dashed border-slate-700 hover:border-cyan-500/50 text-[10px] text-slate-400 hover:text-cyan-300 transition-colors"
+                title="タグを追加"
+              >
+                <Plus className="w-2.5 h-2.5" />
+                <span>タグ</span>
+              </button>
+            )}
+          </div>
+
+          {isAddingTag && (
+            <div className="space-y-1.5 bg-slate-950 border border-slate-800 rounded-lg p-1.5">
+              <div className="flex items-center gap-1">
+                <input
+                  type="text"
+                  value={tagInput}
+                  onChange={(e) => setTagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleAddTag(tagInput);
+                    if (e.key === 'Escape') {
+                      setIsAddingTag(false);
+                      setTagInput('');
+                    }
+                  }}
+                  placeholder="例: ゾンビ, ロボ"
+                  autoFocus
+                  className="flex-1 bg-slate-900 border border-cyan-500/50 rounded px-1.5 py-0.5 text-[11px] text-white focus:outline-none min-w-0"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleAddTag(tagInput)}
+                  className="p-0.5 text-emerald-400 hover:text-emerald-300"
+                  title="追加 (Enter)"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAddingTag(false);
+                    setTagInput('');
+                  }}
+                  className="p-0.5 text-slate-400 hover:text-white"
+                  title="閉じる"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {availableSuggestions.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {availableSuggestions.map((sug) => (
+                    <button
+                      key={sug}
+                      type="button"
+                      onClick={() => handleAddTag(sug)}
+                      className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-cyan-500/20 text-[10px] text-slate-300 hover:text-cyan-200"
+                    >
+                      +{sug}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

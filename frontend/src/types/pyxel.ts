@@ -34,6 +34,9 @@ export interface SpriteData {
   code_snippet?: string;
   engine?: string;
   message?: string;
+  tags?: string[];
+  pinned?: boolean;
+  created_at?: string;
 }
 
 export type SoundPreset = 'jump' | 'laser' | 'explosion' | 'coin' | 'powerup' | 'hit' | 'blip' | 'random';

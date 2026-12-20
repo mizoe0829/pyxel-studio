@@ -8,6 +8,7 @@ import {
   resizeFrameGrid,
   shiftGrid,
   flipGrid,
+  rotateGrid90,
   applyManualOutline,
 } from '../utils/gridOps';
 
@@ -180,6 +181,16 @@ export function useSpriteEditor(
     [sprite, currentFrameIdx, handleUpdateFrame]
   );
 
+  const handleRotateCanvas90 = useCallback(
+    (dir: 'cw' | 'ccw') => {
+      if (!sprite) return;
+      const g = sprite.frames[currentFrameIdx];
+      if (!g) return;
+      handleUpdateFrame(currentFrameIdx, rotateGrid90(g, dir));
+    },
+    [sprite, currentFrameIdx, handleUpdateFrame]
+  );
+
   const handleManualAutoOutline = useCallback(
     (selectedColorIndex: number) => {
       if (!sprite) return;
@@ -213,6 +224,7 @@ export function useSpriteEditor(
     handleResizeCanvas,
     handleShiftCanvas,
     handleFlipCanvas,
+    handleRotateCanvas90,
     handleManualAutoOutline,
     syncSpritePalette,
   };

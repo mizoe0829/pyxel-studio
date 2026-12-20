@@ -304,6 +304,8 @@ export async function fetchSavedSprites(): Promise<SpriteData[]> {
     palette: item.palette || undefined,
     pyxel_image_code: item.pyxel_image_code,
     code_snippet: item.pyxel_image_code,
+    tags: Array.isArray(item.tags) ? item.tags : [],
+    pinned: Boolean(item.pinned),
     created_at: item.created_at,
   }));
 }
@@ -344,6 +346,19 @@ export async function renameSpriteInLibrary(itemId: string, newName: string): Pr
     body: JSON.stringify({ name: newName })
   });
   return res.ok;
+}
+
+export async function updateSpriteMetadataInLibrary(
+  itemId: string,
+  patch: { name?: string; tags?: string[]; pinned?: boolean }
+): Promise<SpriteData | null> {
+  const res = await fetch(`${API_BASE}/library/sprites/${itemId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch)
+  });
+  if (!res.ok) return null;
+  return res.json();
 }
 
 export async function fetchSavedSounds(): Promise<SoundData[]> {

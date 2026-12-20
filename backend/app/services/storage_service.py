@@ -121,6 +121,8 @@ def save_sprite_to_library(sprite: Dict[str, Any]) -> Dict[str, Any]:
                     "frames": sprite.get("frames", []),
                     "palette": sprite.get("palette"),
                     "pyxel_image_code": sprite.get("pyxel_image_code", existing.get("pyxel_image_code", "")),
+                    "tags": _normalize_tags(sprite["tags"]) if "tags" in sprite and sprite["tags"] is not None else existing.get("tags", []),
+                    "pinned": bool(sprite["pinned"]) if "pinned" in sprite and sprite["pinned"] is not None else bool(existing.get("pinned", False)),
                     "created_at": existing.get("created_at", now_str),
                     "updated_at": now_str,
                 }
@@ -139,6 +141,8 @@ def save_sprite_to_library(sprite: Dict[str, Any]) -> Dict[str, Any]:
         "frames": sprite.get("frames", []),
         "palette": sprite.get("palette"),
         "pyxel_image_code": sprite.get("pyxel_image_code", ""),
+        "tags": _normalize_tags(sprite.get("tags") or []),
+        "pinned": bool(sprite.get("pinned", False)),
         "created_at": now_str,
     }
 
@@ -156,14 +160,41 @@ def delete_sprite_from_library(item_id: str) -> bool:
         return True
     return False
 
-def rename_sprite_in_library(item_id: str, new_name: str) -> Optional[Dict[str, Any]]:
+def _normalize_tags(raw_tags: Any) -> List[str]:
+    if not isinstance(raw_tags, list):
+        return []
+    seen = set()
+    cleaned: List[str] = []
+    for t in raw_tags:
+        s = str(t).strip()[:24]
+        if s and s not in seen:
+            seen.add(s)
+            cleaned.append(s)
+        if len(cleaned) >= 12:
+            break
+    return cleaned
+
+def update_sprite_metadata_in_library(
+    item_id: str,
+    name: Optional[str] = None,
+    tags: Optional[List[str]] = None,
+    pinned: Optional[bool] = None,
+) -> Optional[Dict[str, Any]]:
     lib = load_library()
     for s in lib.get("sprites", []):
         if s.get("id") == item_id:
-            s["name"] = new_name.strip()
+            if name is not None:
+                s["name"] = name.strip()
+            if tags is not None:
+                s["tags"] = _normalize_tags(tags)
+            if pinned is not None:
+                s["pinned"] = bool(pinned)
             save_library(lib)
             return s
     return None
+
+def rename_sprite_in_library(item_id: str, new_name: str) -> Optional[Dict[str, Any]]:
+    return update_sprite_metadata_in_library(item_id, name=new_name)
 
 # --- Sounds ---
 def get_saved_sounds() -> List[Dict[str, Any]]:

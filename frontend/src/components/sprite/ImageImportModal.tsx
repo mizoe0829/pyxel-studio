@@ -272,7 +272,9 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
   const [dithering, setDithering] = useState<boolean>(false);
   const [protectBlack, setProtectBlack] = useState<boolean>(true);
   const [removeBg, setRemoveBg] = useState<boolean>(true);
+  const [removeFringe, setRemoveFringe] = useState<boolean>(false);
   const [bgTolerance, setBgTolerance] = useState<number>(36);
+  const [wandPoints, setWandPoints] = useState<Array<{ x: number; y: number }>>([]);
   const [brightness, setBrightness] = useState<number>(0);
   const [contrast, setContrast] = useState<number>(0);
   const [applyAllFrames, setApplyAllFrames] = useState<boolean>(false);
@@ -313,6 +315,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
         setCropZoom(1.0);
         setCropOffsetX(0);
         setCropOffsetY(0);
+        setWandPoints([]);
       };
       img.src = dataUrl;
     };
@@ -470,6 +473,47 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
       bufB[i] = clampByte(contrastFactor * (data[i * 4 + 2] - 128) + 128 + brightness);
     }
 
+    // Shared BFS flood-fill helper for 4-corner auto-bg and user-clicked Magic Wand pockets
+    const tolSq = bgTolerance * bgTolerance;
+    const bgRefColors: Array<[number, number, number]> = [];
+
+    const floodFillTransparent = (startIdx: number) => {
+      if (startIdx < 0 || startIdx >= total || isTransparent[startIdx]) return;
+      const refR = bufR[startIdx];
+      const refG = bufG[startIdx];
+      const refB = bufB[startIdx];
+      bgRefColors.push([refR, refG, refB]);
+
+      const visited = new Uint8Array(total);
+      const queue: number[] = [startIdx];
+      visited[startIdx] = 1;
+
+      while (queue.length > 0) {
+        const idx = queue.shift()!;
+        const dist = colorDistance(bufR[idx], bufG[idx], bufB[idx], refR, refG, refB);
+        if (dist <= tolSq) {
+          isTransparent[idx] = 1;
+          const y = Math.floor(idx / targetSize);
+          const x = idx % targetSize;
+          const neighbors = [
+            [x + 1, y],
+            [x - 1, y],
+            [x, y + 1],
+            [x, y - 1],
+          ];
+          for (const [nx, ny] of neighbors) {
+            if (nx >= 0 && nx < targetSize && ny >= 0 && ny < targetSize) {
+              const nIdx = ny * targetSize + nx;
+              if (!visited[nIdx] && !isTransparent[nIdx]) {
+                visited[nIdx] = 1;
+                queue.push(nIdx);
+              }
+            }
+          }
+        }
+      }
+    };
+
     // Optional flood-fill background removal starting from 4 corners
     if (removeBg) {
       const corners = [
@@ -478,42 +522,47 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
         (targetSize - 1) * targetSize,
         targetSize * targetSize - 1,
       ];
-      const visited = new Uint8Array(total);
-      const tolSq = bgTolerance * bgTolerance;
-
       for (const startIdx of corners) {
-        if (visited[startIdx] || isTransparent[startIdx]) continue;
-        const refR = bufR[startIdx];
-        const refG = bufG[startIdx];
-        const refB = bufB[startIdx];
+        floodFillTransparent(startIdx);
+      }
+    }
 
-        const queue: number[] = [startIdx];
-        visited[startIdx] = 1;
+    // User-clicked Magic Wand transparent pockets (hair gaps, under arms, enclosed spaces)
+    for (const pt of wandPoints) {
+      if (pt.x >= 0 && pt.x < targetSize && pt.y >= 0 && pt.y < targetSize) {
+        floodFillTransparent(pt.y * targetSize + pt.x);
+      }
+    }
 
-        while (queue.length > 0) {
-          const idx = queue.shift()!;
-          const dist = colorDistance(bufR[idx], bufG[idx], bufB[idx], refR, refG, refB);
-          if (dist <= tolSq) {
-            isTransparent[idx] = 1;
-            const y = Math.floor(idx / targetSize);
-            const x = idx % targetSize;
-            const neighbors = [
-              [x + 1, y],
-              [x - 1, y],
-              [x, y + 1],
-              [x, y - 1],
-            ];
-            for (const [nx, ny] of neighbors) {
-              if (nx >= 0 && nx < targetSize && ny >= 0 && ny < targetSize) {
-                const nIdx = ny * targetSize + nx;
-                if (!visited[nIdx] && !isTransparent[nIdx]) {
-                  visited[nIdx] = 1;
-                  queue.push(nIdx);
-                }
-              }
+    // Optional 1-pass Edge Fringe Removal (trims blended anti-alias halo next to removed background)
+    if (removeFringe && bgRefColors.length > 0) {
+      const fringeTolSq = (bgTolerance * 1.65 + 14) ** 2;
+      const toTrim: number[] = [];
+      for (let y = 0; y < targetSize; y++) {
+        for (let x = 0; x < targetSize; x++) {
+          const idx = y * targetSize + x;
+          if (isTransparent[idx]) continue;
+          const hasTransparentNeighbor =
+            (x > 0 && isTransparent[idx - 1]) ||
+            (x < targetSize - 1 && isTransparent[idx + 1]) ||
+            (y > 0 && isTransparent[idx - targetSize]) ||
+            (y < targetSize - 1 && isTransparent[idx + targetSize]);
+          if (!hasTransparentNeighbor) continue;
+
+          // Protect dark line-art outlines from being eroded
+          const luma = 0.299 * bufR[idx] + 0.587 * bufG[idx] + 0.114 * bufB[idx];
+          if (luma < 55) continue;
+
+          for (const [br, bg, bb] of bgRefColors) {
+            if (colorDistance(bufR[idx], bufG[idx], bufB[idx], br, bg, bb) <= fringeTolSq) {
+              toTrim.push(idx);
+              break;
             }
           }
         }
+      }
+      for (const idx of toTrim) {
+        isTransparent[idx] = 1;
       }
     }
 
@@ -616,7 +665,9 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
     dithering,
     protectBlack,
     removeBg,
+    removeFringe,
     bgTolerance,
+    wandPoints,
     brightness,
     contrast,
     palette,
@@ -678,6 +729,18 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
 
   const handleCropMouseUp = () => {
     setIsDraggingCrop(false);
+  };
+
+  // Click on right pixelated preview to flood-fill transparent pocket (Magic Wand)
+  const handlePreviewClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = previewCanvasRef.current;
+    if (!canvas || !previewGrid) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.floor(((e.clientX - rect.left) / rect.width) * targetSize);
+    const y = Math.floor(((e.clientY - rect.top) / rect.height) * targetSize);
+    if (x < 0 || x >= targetSize || y < 0 || y >= targetSize) return;
+    if (previewGrid[y]?.[x] === 0) return;
+    setWandPoints((prev) => [...prev, { x, y }]);
   };
 
   if (!isOpen) return null;
@@ -816,16 +879,44 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Pixelized Result */}
+                  {/* Pixelized Result (Click for Magic Wand Transparency) */}
                   <div className="bg-slate-950 border border-cyan-500/40 rounded-xl p-2.5 flex flex-col items-center">
-                    <span className="text-[10px] font-mono text-cyan-300 mb-1.5">
-                      変換結果 ({targetSize}×{targetSize})
+                    <span className="text-[10px] font-mono text-cyan-300 mb-1.5 flex items-center gap-1">
+                      <Wand2 className="w-3 h-3 text-fuchsia-400" />
+                      結果 ({targetSize}×{targetSize}) · クリック透過
                     </span>
-                    <div className="w-full aspect-square bg-slate-900 rounded-lg overflow-hidden flex items-center justify-center border border-slate-800">
+                    <div className="relative w-full aspect-square bg-slate-900 rounded-lg overflow-hidden flex items-center justify-center border border-slate-800">
                       <canvas
                         ref={previewCanvasRef}
-                        className="pixelated w-full h-full object-contain"
+                        onClick={handlePreviewClick}
+                        title="クリックした場所と隣接する同系色を透過抜きします（髪の隙間・腕の間など）"
+                        className="pixelated w-full h-full object-contain cursor-crosshair"
                       />
+                    </div>
+                    <div className="w-full flex items-center justify-between mt-1.5 text-[10px]">
+                      <span className="text-slate-400 font-mono">
+                        🪄 透過点: <strong className="text-fuchsia-300">{wandPoints.length}</strong>
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={wandPoints.length === 0}
+                          onClick={() => setWandPoints((prev) => prev.slice(0, -1))}
+                          className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 disabled:opacity-35"
+                          title="直前のクリック透過を1手戻す"
+                        >
+                          戻す
+                        </button>
+                        <button
+                          type="button"
+                          disabled={wandPoints.length === 0}
+                          onClick={() => setWandPoints([])}
+                          className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-rose-300 disabled:opacity-35"
+                          title="クリック透過をすべてリセット"
+                        >
+                          リセット
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -993,7 +1084,10 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                       <button
                         key={s}
                         type="button"
-                        onClick={() => setTargetSize(s)}
+                        onClick={() => {
+                        setTargetSize(s);
+                        setWandPoints([]);
+                      }}
                         className={`py-1 rounded text-[11px] font-mono transition-all ${
                           targetSize === s
                             ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white font-bold'
@@ -1039,9 +1133,18 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({
                     />
                     <span>四隅の背景色を自動で透過抜きする</span>
                   </label>
+                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={removeFringe}
+                      onChange={(e) => setRemoveFringe(e.target.checked)}
+                      className="accent-fuchsia-500 rounded"
+                    />
+                    <span>縁フリンジ自動除去（透過境界のにじみを削る）</span>
+                  </label>
                 </div>
 
-                {removeBg && (
+                {(removeBg || wandPoints.length > 0 || removeFringe) && (
                   <div className="pl-5 space-y-1">
                     <div className="flex justify-between text-[10px] text-slate-400 font-mono">
                       <span>背景抜きの許容幅</span>

@@ -87,3 +87,44 @@ def test_compact_json_serializer_valid_and_compact():
     assert parsed["sprites"][0]["frames"][0] == grid
     # Each 16-element pixel row stays on a single line
     assert len(text.splitlines()) < 40
+
+
+def test_library_sprite_tags_and_pinning(tmp_path, monkeypatch):
+    from app.services import storage_service
+
+    monkeypatch.setattr(storage_service, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(storage_service, "LIBRARY_FILE", str(tmp_path / "library.json"))
+
+    grid = [[0] * 8 for _ in range(8)]
+    grid[3][3] = 8
+
+    # Create sprite
+    res = client.post(
+        "/api/library/sprites",
+        json={"name": "Sakura", "size": 8, "frames": [grid]},
+    )
+    assert res.status_code == 200
+    saved = res.json()
+    item_id = saved["id"]
+    assert saved["tags"] == []
+    assert saved["pinned"] is False
+
+    # Update tags (with duplicates/whitespace) & pin
+    patch_res = client.patch(
+        f"/api/library/sprites/{item_id}",
+        json={"tags": [" ゾンビ ", "アイドル", "ゾンビ", ""], "pinned": True},
+    )
+    assert patch_res.status_code == 200
+    updated = patch_res.json()
+    assert updated["tags"] == ["ゾンビ", "アイドル"]
+    assert updated["pinned"] is True
+
+    # Overwrite pixel data should preserve existing tags & pinned state
+    overwrite_res = client.post(
+        "/api/library/sprites",
+        json={"id": item_id, "name": "Sakura", "size": 8, "frames": [grid]},
+    )
+    assert overwrite_res.status_code == 200
+    overwritten = overwrite_res.json()
+    assert overwritten["tags"] == ["ゾンビ", "アイドル"]
+    assert overwritten["pinned"] is True
